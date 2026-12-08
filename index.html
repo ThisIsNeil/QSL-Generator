@@ -1,0 +1,247 @@
+﻿<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+    <meta name="theme-color" content="#0a0f16" />
+    <meta name="color-scheme" content="dark" />
+    <title>سازنده کارت QSL</title>
+    <link rel="stylesheet" href="src/styles.css" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+
+  <body>
+    <div class="app" id="app">
+      <!-- top bar: brand + tabs -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand__mark" aria-hidden="true">QSL</span>
+          <span class="brand__name">سازنده کارت</span>
+        </div>
+
+        <nav class="tabs" role="tablist" aria-label="بخش ها">
+          <button class="tab is-active" id="tab-map" role="tab" aria-selected="true" aria-controls="panel-map" data-tab="map" type="button">
+            نقشه
+          </button>
+          <button class="tab" id="tab-card" role="tab" aria-selected="false" aria-controls="panel-card" data-tab="card" type="button">
+            کارت
+          </button>
+        </nav>
+      </header>
+
+      <!-- always visible: both callsigns + live distance -->
+      <div class="status" id="statusbar" aria-live="polite">
+        <div class="status__end">
+          <span class="status__role">ایستگاه من</span>
+          <span class="status__call" id="status-a">----</span>
+        </div>
+
+        <div class="status__mid">
+          <span class="status__dist" id="status-distance">--</span>
+          <span class="status__unit">کیلومتر</span>
+        </div>
+
+        <div class="status__end status__end--b">
+          <span class="status__role">ایستگاه مقابل</span>
+          <span class="status__call" id="status-b">----</span>
+        </div>
+      </div>
+
+      <main class="main">
+        <!-- ============================== map tab -->
+        <section class="view is-active" id="panel-map" role="tabpanel" aria-labelledby="tab-map">
+          <div class="mapwrap">
+            <div class="map" id="map" aria-label="نقشه انتخاب ایستگاه"></div>
+
+            <div class="picker" role="group" aria-label="کدام ایستگاه روی نقشه">
+              <button class="picker__btn is-active" id="pick-a" data-station="a" type="button">ایستگاه من</button>
+              <button class="picker__btn" id="pick-b" data-station="b" type="button">ایستگاه مقابل</button>
+            </div>
+
+            <p class="map__hint" id="map-hint">روی نقشه بزنید تا نقطه ایستگاه ثبت شود.</p>
+          </div>
+
+          <div class="looks">
+            <span class="control__label" id="look-label">استایل نقشه</span>
+            <div class="seg seg--looks" id="look-seg" role="group" aria-label="استایل نقشه" aria-labelledby="look-label">
+              <button class="seg__btn is-active" data-look="night-gold" aria-pressed="true" type="button">شب و طلا</button>
+              <button class="seg__btn" data-look="paper" aria-pressed="false" type="button">کاغذ قدیمی</button>
+              <button class="seg__btn" data-look="relief" aria-pressed="false" type="button">نقشه برجسته</button>
+              <button class="seg__btn" data-look="mono" aria-pressed="false" type="button">خط ساده</button>
+            </div>
+          </div>
+
+          <form class="form" id="card-form" autocomplete="off" novalidate>
+            <div class="field">
+              <label class="field__label" for="card-title">عنوان کارت</label>
+              <input class="input" id="card-title" name="title" maxlength="40" placeholder="ارتباط رادیوآماتوری" />
+            </div>
+
+            <fieldset class="block">
+              <legend class="block__legend"><i class="dot" aria-hidden="true"></i>ایستگاه من</legend>
+
+              <div class="pair">
+                <div class="field">
+                  <label class="field__label" for="a-callsign">کال ساین</label>
+                  <input class="input input--call" id="a-callsign" name="a.callsign" dir="ltr" maxlength="16" placeholder="EP2MKO" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="a-name">نام</label>
+                  <input class="input" id="a-name" name="a.name" maxlength="40" placeholder="مهدی رضایی" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="a-qth">QTH</label>
+                <input class="input" id="a-qth" name="a.qth" maxlength="60" placeholder="تهران، ایران" />
+              </div>
+
+              <div class="pair">
+                <div class="field">
+                  <span class="field__label">لوکاتور</span>
+                  <output class="output output--mono" id="a-grid">—</output>
+                </div>
+                <div class="field">
+                  <span class="field__label">مختصات</span>
+                  <output class="output output--mono" id="a-coords">—</output>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="block">
+              <legend class="block__legend"><i class="dot" aria-hidden="true"></i>ایستگاه مقابل</legend>
+
+              <div class="pair">
+                <div class="field">
+                  <label class="field__label" for="b-callsign">کال ساین</label>
+                  <input class="input input--call" id="b-callsign" name="b.callsign" dir="ltr" maxlength="16" placeholder="EP4GOL" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="b-name">نام</label>
+                  <input class="input" id="b-name" name="b.name" maxlength="40" placeholder="گلناز" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="b-qth">QTH</label>
+                <input class="input" id="b-qth" name="b.qth" maxlength="60" placeholder="شیراز، ایران" />
+              </div>
+
+              <div class="pair">
+                <div class="field">
+                  <span class="field__label">لوکاتور</span>
+                  <output class="output output--mono" id="b-grid">—</output>
+                </div>
+                <div class="field">
+                  <span class="field__label">مختصات</span>
+                  <output class="output output--mono" id="b-coords">—</output>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="block">
+              <legend class="block__legend"><i class="dot" aria-hidden="true"></i>گزارش ارتباط</legend>
+
+              <div class="pair">
+                <div class="field">
+                  <label class="field__label" for="q-date">تاریخ UTC</label>
+                  <input class="input input--mono" id="q-date" name="qso.dateUTC" type="date" dir="ltr" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="q-time">ساعت UTC</label>
+                  <input class="input input--mono" id="q-time" name="qso.timeUTC" type="time" dir="ltr" />
+                </div>
+              </div>
+
+              <div class="pair">
+                <div class="field">
+                  <label class="field__label" for="q-band">باند</label>
+                  <select class="input input--mono" id="q-band" name="qso.band">
+                    <option value="160m">160m</option>
+                    <option value="80m">80m</option>
+                    <option value="60m">60m</option>
+                    <option value="40m">40m</option>
+                    <option value="30m">30m</option>
+                    <option value="20m" selected>20m</option>
+                    <option value="17m">17m</option>
+                    <option value="15m">15m</option>
+                    <option value="12m">12m</option>
+                    <option value="10m">10m</option>
+                    <option value="6m">6m</option>
+                    <option value="2m">2m</option>
+                    <option value="70cm">70cm</option>
+                    <option value="23cm">23cm</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="q-mode">مود</label>
+                  <select class="input input--mono" id="q-mode" name="qso.mode">
+                    <option value="SSB" selected>SSB</option>
+                    <option value="CW">CW</option>
+                    <option value="FM">FM</option>
+                    <option value="AM">AM</option>
+                    <option value="FT8">FT8</option>
+                    <option value="FT4">FT4</option>
+                    <option value="RTTY">RTTY</option>
+                    <option value="PSK31">PSK31</option>
+                    <option value="JS8">JS8</option>
+                    <option value="DMR">DMR</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="pair">
+                <div class="field">
+                  <label class="field__label" for="q-rst-sent">RST از من به شما</label>
+                  <input class="input input--mono" id="q-rst-sent" name="qso.rstSent" dir="ltr" inputmode="numeric" maxlength="3" placeholder="59" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="q-rst-received">RST از شما به من</label>
+                  <input class="input input--mono" id="q-rst-received" name="qso.rstReceived" dir="ltr" inputmode="numeric" maxlength="3" placeholder="57" />
+                </div>
+              </div>
+            </fieldset>
+          </form>
+        </section>
+
+        <!-- ============================== card tab -->
+        <section class="view" id="panel-card" role="tabpanel" aria-labelledby="tab-card">
+          <div class="stage">
+            <div class="stage__frame" id="preview-frame" data-template="digital-16x9">
+              <img class="stage__img" id="card-preview" alt="پیش نمایش کارت QSL" />
+              <p class="stage__empty" id="preview-empty">دو ایستگاه را روی نقشه ثبت کنید تا کارت ساخته شود.</p>
+            </div>
+          </div>
+
+          <div class="controls">
+            <div class="control">
+              <span class="control__label">تم کارت</span>
+              <div class="seg" role="group" aria-label="تم کارت">
+                <button class="seg__btn is-active" id="theme-night-gold" data-theme="night-gold" type="button" aria-pressed="true">شب و طلا</button>
+                <button class="seg__btn" id="theme-paper" data-theme="paper" type="button" aria-pressed="false">کاغذ</button>
+              </div>
+            </div>
+
+            <div class="control">
+              <span class="control__label">قالب</span>
+              <div class="seg" role="group" aria-label="قالب کارت">
+                <button class="seg__btn is-active" id="tpl-digital" data-template="digital-16x9" type="button" aria-pressed="true">۱۶:۹</button>
+                <button class="seg__btn" id="tpl-print" data-template="print-a6" type="button" aria-pressed="false">A6 چاپی</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="btn btn--primary" id="btn-png" type="button">ذخیره تصویر</button>
+            <button class="btn" id="btn-print" type="button">نسخه چاپی</button>
+            <button class="btn btn--ghost" id="btn-share" type="button">ارسال در تلگرام</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>
