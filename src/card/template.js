@@ -156,7 +156,7 @@ const mercY = (lat) => {
 const unmercX = (x) => x * 360 - 180;
 const unmercY = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * R2D;
 
-const MIN_SPAN = 0.0022; // ~ 10 km, keeps a single point from filling the frame
+const MIN_SPAN = 0.0002; // ~ 8 km at Iran latitudes، تا فاصله چند کیلومتری هم شهر را نشان بدهد نه استان را
 
 function boundsFor(a, b, aspect, pad, bias) {
   const ok = a && b && isNum(a.lat) && isNum(a.lon) && isNum(b.lat) && isNum(b.lon);
