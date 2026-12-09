@@ -27,6 +27,7 @@ import {
 import { buildCardSvg, mapFit, FORMATS } from './card/template.js';
 import { loadFontFaceCss } from './fontface.js';
 import { svgToPng, saveBlob } from './raster.js';
+import { loadState, saveState, clearState } from './store.js';
 
 const OTHER = { a: 'b', b: 'a' };
 const DEFAULT_TITLE = 'ارتباط رادیوآماتوری';
@@ -567,10 +568,14 @@ function wireSearch() {
       render(items);
     } catch (error) {
       if (error instanceof GeocodeError && error.code === 'ABORTED') return;
-      const text =
-        error instanceof GeocodeError && error.code === 'RATE_LIMITED'
-          ? 'کمی صبر کن و دوباره بنویس.'
-          : 'جستجو انجام نشد. اتصال اینترنت را بررسی کن.';
+      // Nominatim یک درخواست در ثانیه؛ اگر به سقف خوردیم یک بار بعد از مکث دوباره می زنیم.
+      if (error instanceof GeocodeError && error.code === 'RATE_LIMITED') {
+        setTimeout(() => {
+          if (results.dataset.query === query) run(query);
+        }, 1250);
+        return;
+      }
+      const text = 'جستجو انجام نشد. اتصال اینترنت را بررسی کن.';
       message(text, 'place__error');
     }
   }
@@ -578,7 +583,7 @@ function wireSearch() {
   input.addEventListener('input', () => {
     results.dataset.query = input.value.trim();
     clearTimeout(timer);
-    timer = setTimeout(() => run(input.value), 420);
+    timer = setTimeout(() => run(input.value), 1100);
   });
 
   input.addEventListener('keydown', (event) => {
@@ -723,16 +728,8 @@ function wireUI() {
       state.template = btn.dataset.template;
       setPressed(tplButtons(), 'template', state.template);
       if (el.previewFrame) el.previewFrame.dataset.template = state.template;
-
-      // کارت چاپی همیشه کاغذی است؛ نقشه تیره وسط کاغذ کرم غلط می شود.
-      if (state.template === 'print-a6') {
-        const look = LOOKS.find((item) => item.id === state.lookId);
-        if (look && look.cardTheme !== 'paper') {
-          await selectLook('paper', { silent: true });
-          state.lookPinned = false;
-        }
-      }
-
+      // نقشه کارت از همان استایلی می آید که کاربر در تب نقشه انتخاب کرده؛
+      // قالب چاپی دیگر استایل را عوض نمی کند.
       schedulePreview(80);
     });
   });

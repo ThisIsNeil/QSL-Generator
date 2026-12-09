@@ -150,10 +150,10 @@ const NIGHT_GOLD = {
     casing: '#0c131b',
     motorway: '#ecc97e',
     major: '#c9a566',
-    secondary: '#9d8a5f',
-    minor: '#716d5f',
-    service: '#57584e',
-    path: '#474c45'
+    secondary: '#6f7a86',
+    minor: '#59636e',
+    service: '#4a545e',
+    path: '#3f4852'
   },
   rail: '#525a63',
   label: '#f6efdf',
