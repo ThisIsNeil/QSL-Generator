@@ -666,6 +666,8 @@ function stationName(key) {
 function placePoint(key, lat, lon, { from = 'tap', focus = false } = {}) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
+  const wasBoth = hasPoint(state.a) && hasPoint(state.b);
+
   state[key].lat = lat;
   state[key].lon = lon;
   pushStations();
@@ -675,7 +677,10 @@ function placePoint(key, lat, lon, { from = 'tap', focus = false } = {}) {
   const both = hasPoint(state.a) && hasPoint(state.b);
 
   if (both) {
-    fitToStations(state.map, state.a, state.b).catch(() => {});
+    // فقط بار اولی که هر دو نقطه کامل می شوند نقشه قاب می شود. بعد از آن
+    // کاربر خودش نقشه را جابه جا یا زوم کرده؛ جابه جا کردن خودکار دوربین
+    // فقط سبب می شود نقطه ای را که نشانه گرفته گم کند.
+    if (!wasBoth) fitToStations(state.map, state.a, state.b).catch(() => {});
     setHint('هر دو ایستگاه ثبت شد. مارکر را بکش تا نقطه را دقیق کنی.');
   } else {
     // وقتی نقطه دوم هنوز نیست، دوربین روی نقطه همین ایستگاه برود تا کاربر ببیندش.
