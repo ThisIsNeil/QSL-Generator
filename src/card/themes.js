@@ -18,37 +18,15 @@ export const THEME_LABELS = {
   turquoise: 'فیروزه'
 };
 
-// The print template is always light: a dark card at A6 drinks ink.
-// PRINT_BASE is merged under the theme, so print only ever tweaks accents.
-// نقشه در چاپ حداکثر وضوح را دارد: هیچ واش و دانه ای روی نقشه نمی ماند.
+// چاپ هویت تم را نگه می دارد؛ فقط چیزهایی که در چاپ کثیف یا محو می شوند
+// خاموش می شوند: دانه، واش روی نقشه و وینیت سنگین. هیچ رنگ تمی اینجا
+// بازنویسی نمی شود، وگرنه همه تم ها در A6 یک شکل کرم می شدند.
+// نقشه در چاپ حداکثر وضوح را دارد.
 export const PRINT_BASE = {
-  bg: '#f7f1e3',
-  bgGlow: '#fdf9ef',
-  bgDeep: '#eee5d2',
-  ink: '#191b20',
-  inkMuted: '#52504a',
-  inkFaint: '#85827a',
-  accent: '#8a6320',
-  accentDeep: '#63440f',
-  accentWash: 'rgba(138,99,32,0.10)',
-  hairline: 'rgba(25,27,32,0.22)',
-  hairlineSoft: 'rgba(25,27,32,0.10)',
-  plate: 'rgba(253,249,239,0.95)',
-  plateStroke: 'rgba(25,27,32,0.16)',
-  route: '#8a6320',
-  routeCasing: 'rgba(255,252,244,0.60)',
-  markerFill: '#191b20',
-  markerStroke: '#f9f4e7',
-  mapShadow: '#4a4436',
-  mapHighlight: '#fffdf6',
   mapGrade: 'soft',
-  mapSaturate: 0.62,
-  mapWarm: { r: 0.02, g: 0.99, b: 0.945 },
-  mapWash: '#f7f1e3',
-  mapWashOpacity: 0.04,
-  vignette: '#f7f1e3',
-  vignetteOpacity: 0.16,
-  scrimOpacity: 0.22,
+  mapWashOpacity: 0,
+  vignetteOpacity: 0.12,
+  scrimOpacity: 0.24,
   grainOpacity: 0
 };
 
