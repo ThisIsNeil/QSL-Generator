@@ -1232,3 +1232,33 @@ export function focusPoint(map, lat, lon, zoom = 11) {
     map.jumpTo({ center: [lon, lat], zoom, bearing: 0, pitch: 0 });
   }
 }
+
+/** نام معابر: روی نقشه زنده و در خروجی کارت، هر دو. */
+export function setStreetNames(map, on) {
+  if (!map) return;
+  const visible = on !== false;
+  const st = state.get(map);
+
+  // استایل ذخیره شده را هم عوض می کنیم تا نقشه snapshot همین حالت را بگیرد.
+  if (st && st.styleJson && Array.isArray(st.styleJson.layers)) {
+    for (const layer of st.styleJson.layers) {
+      if (layer['source-layer'] !== 'transportation_name') continue;
+      layer.layout = { ...(layer.layout || {}), visibility: visible ? 'visible' : 'none' };
+    }
+  }
+
+  let live = [];
+  try {
+    live = map.getStyle().layers || [];
+  } catch {
+    live = [];
+  }
+  for (const layer of live) {
+    if (layer['source-layer'] !== 'transportation_name') continue;
+    try {
+      map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
+    } catch {
+      /* لایه در حال بازسازی است */
+    }
+  }
+}

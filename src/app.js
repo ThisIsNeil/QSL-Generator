@@ -18,6 +18,7 @@ import {
   setStationDragHandler,
   resizeMap,
   focusPoint,
+  setStreetNames,
   attributionHtml,
   LOOKS,
   defaultLookId,
@@ -40,6 +41,7 @@ const state = {
   title: '',
   fontCss: '',
   map: null,
+  showStreetNames: true,
   distanceKm: null,
   a: emptyStation(),
   b: emptyStation(),
@@ -263,6 +265,7 @@ async function mapImageFor(template, fit, pixelRatio) {
     template,
     state.lookId,
     pixelRatio,
+    state.showStreetNames ? 'st' : 'nost',
     state.a.lat, state.a.lon,
     state.b.lat, state.b.lon,
   ].join('|');
@@ -352,6 +355,8 @@ async function bootMap() {
       setActivePicker(key);
       schedulePreview(120);
     });
+
+    setStreetNames(state.map, state.showStreetNames);
 
     // نقشه snapshot را در پس زمینه گرم می کنیم تا اولین پیش نمایش سریع باشد.
     warmSnapshot(state.map, { width: 960, height: 768, pixelRatio: 1 }).catch(() => {});
@@ -646,6 +651,16 @@ function wireUI() {
 
   wireLocation();
   wireSearch();
+
+  const streetToggle = $('opt-street-names');
+  if (streetToggle) {
+    streetToggle.checked = state.showStreetNames;
+    streetToggle.addEventListener('change', () => {
+      state.showStreetNames = streetToggle.checked;
+      setStreetNames(state.map, state.showStreetNames);
+      schedulePreview(80);
+    });
+  }
 
   window.addEventListener('resize', () => resizeMap(state.map));
   window.addEventListener('orientationchange', () => setTimeout(() => resizeMap(state.map), 250));
