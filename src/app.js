@@ -19,6 +19,7 @@ import {
   resizeMap,
   focusPoint,
   setStreetNames,
+  currentLookId,
   attributionHtml,
   LOOKS,
   defaultLookId,
@@ -215,6 +216,198 @@ function syncPmrFields() {
 }
 
 // ---------------------------------------------------------------------------
+// ذخیره و بازیابی کارت
+// ---------------------------------------------------------------------------
+
+const SAVE_DEBOUNCE = 800;
+let saveTimer = null;
+
+/** فقط همان چیزی که برای بازسازی کارت لازم است؛ نقشه و فونت و تصویر نه. */
+function cardPayload() {
+  const station = (value) => ({
+    callsign: value.callsign || '',
+    name: value.name || '',
+    qth: value.qth || '',
+    lat: Number.isFinite(value.lat) ? value.lat : null,
+    lon: Number.isFinite(value.lon) ? value.lon : null,
+  });
+
+  return {
+    title: state.title,
+    theme: state.theme,
+    lookId: state.lookId,
+    template: state.template,
+    showStreetNames: state.showStreetNames,
+    a: station(state.a),
+    b: station(state.b),
+    qso: {
+      dateUTC: state.qso.dateUTC,
+      timeUTC: state.qso.timeUTC,
+      band: state.qso.band,
+      mode: state.qso.mode,
+      rstSent: state.qso.rstSent,
+      rstReceived: state.qso.rstReceived,
+      network: state.qso.network,
+      channel: state.qso.channel,
+    },
+  };
+}
+
+function scheduleSave(delay = SAVE_DEBOUNCE) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveState(cardPayload()).catch(() => {});
+  }, delay);
+}
+
+function cleanText(value, max) {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, max);
+}
+
+function cleanNumber(value, min, max) {
+  let num;
+  if (typeof value === 'number') num = value;
+  else if (typeof value === 'string' && value.trim()) num = Number(value);
+  else return null;
+
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
+}
+
+function cleanStation(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const lat = cleanNumber(src.lat, -90, 90);
+  const lon = cleanNumber(src.lon, -180, 180);
+  const point = lat != null && lon != null;
+
+  return {
+    callsign: normalizeCallsign(cleanText(src.callsign, 16)),
+    name: cleanText(src.name, 40),
+    qth: cleanText(src.qth, 60),
+    // یک نقطه فقط وقتی معتبر است که هر دو مختصات در بازه باشند.
+    lat: point ? lat : null,
+    lon: point ? lon : null,
+    grid: '',
+  };
+}
+
+/** مقدار ذخیره شده فقط وقتی قبول است که یکی از گزینه های همان select باشد. */
+function cleanOption(id, value, fallback) {
+  const node = $(id);
+  const text = cleanText(value, 32);
+  if (!node || !node.options || !text) return fallback;
+  const valid = Array.from(node.options).some((option) => option.value === text);
+  return valid ? text : fallback;
+}
+
+function cleanTheme(value, fallback) {
+  const text = cleanText(value, 32);
+  const valid = themeButtons().some((btn) => btn.dataset.theme === text);
+  return valid ? text : fallback;
+}
+
+function cleanLook(value, fallback) {
+  const text = cleanText(value, 32);
+  return LOOKS.some((look) => look.id === text) ? text : fallback;
+}
+
+function cleanTemplate(value, fallback) {
+  const text = cleanText(value, 32);
+  return FORMATS[text] ? text : fallback;
+}
+
+function sanitizeState(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const qso = src.qso && typeof src.qso === 'object' ? src.qso : {};
+
+  const dateUTC = /^\d{4}-\d{2}-\d{2}$/.test(cleanText(qso.dateUTC, 10))
+    ? cleanText(qso.dateUTC, 10)
+    : state.qso.dateUTC;
+  const timeUTC = /^\d{2}:\d{2}$/.test(cleanText(qso.timeUTC, 5))
+    ? cleanText(qso.timeUTC, 5)
+    : state.qso.timeUTC;
+
+  return {
+    title: cleanText(src.title, 40),
+    theme: cleanTheme(src.theme, state.theme),
+    lookId: cleanLook(src.lookId, state.lookId),
+    template: cleanTemplate(src.template, state.template),
+    showStreetNames:
+      typeof src.showStreetNames === 'boolean' ? src.showStreetNames : state.showStreetNames,
+    a: cleanStation(src.a),
+    b: cleanStation(src.b),
+    qso: {
+      dateUTC,
+      timeUTC,
+      band: cleanOption('q-band', qso.band, state.qso.band),
+      mode: cleanOption('q-mode', qso.mode, state.qso.mode),
+      rstSent: cleanText(qso.rstSent, 3) || state.qso.rstSent,
+      rstReceived: cleanText(qso.rstReceived, 3) || state.qso.rstReceived,
+      network: cleanText(qso.network, 24) || state.qso.network,
+      channel: cleanOption('q-ch', qso.channel, state.qso.channel),
+    },
+  };
+}
+
+/** state را از داده پاک شده پر می کند؛ خروجی sanitizeState. */
+function applyRestored(clean) {
+  state.title = clean.title;
+  state.a = clean.a;
+  state.b = clean.b;
+  state.qso = { ...state.qso, ...clean.qso };
+  state.template = clean.template;
+  state.showStreetNames = clean.showStreetNames;
+
+  // ایستگاهی که نقطه ندارد فعال می شود تا جریان عادی همان را بخواهد.
+  const aReady = hasPoint(state.a);
+  const bReady = hasPoint(state.b);
+  state.active = aReady && !bReady ? 'b' : 'a';
+}
+
+async function restoreCard() {
+  const result = await loadState();
+  if (!result?.data) return false;
+
+  const clean = sanitizeState(result.data);
+  applyRestored(clean);
+
+  // ظاهر نقشه اول، بعد تم کارت؛ selectLook ممکن است تم را از look بگیرد.
+  try {
+    await selectLook(clean.lookId, { silent: true });
+  } catch (error) {
+    console.error(error);
+  }
+  state.theme = clean.theme;
+  setPressed(themeButtons(), 'theme', state.theme);
+  setPressed(tplButtons(), 'template', state.template);
+  if (el.previewFrame) el.previewFrame.dataset.template = state.template;
+
+  fillInitialForm();
+  const streetToggle = $('opt-street-names');
+  if (streetToggle) streetToggle.checked = state.showStreetNames;
+
+  pushStations();
+  updateDerived();
+  setActivePicker(state.active);
+  setStreetNames(state.map, state.showStreetNames);
+  schedulePreview(120);
+
+  const aReady = hasPoint(state.a);
+  const bReady = hasPoint(state.b);
+  if (aReady && bReady) {
+    if (state.map) fitToStations(state.map, state.a, state.b).catch(() => {});
+    setHint('هر دو ایستگاه بازیابی شد. مارکر را بکش تا نقطه را دقیق کنی.');
+  } else if (aReady || bReady) {
+    // یک نقطه نگه داشته می شود؛ نقطه دوم را جریان عادی می پرسد.
+    const other = aReady ? 'b' : 'a';
+    setHint(`یک ایستگاه بازیابی شد. حالا نقطه ایستگاه ${stationName(other)} را ثبت کن.`);
+  }
+
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // پیش نمایش
 // ---------------------------------------------------------------------------
 
@@ -262,9 +455,11 @@ function cardModel(template) {
 let previewMapCache = { key: '', url: '' };
 
 async function mapImageFor(template, fit, pixelRatio) {
+  // استایلی که واقعا روی نقشه اعمال شده، نه استایلی که در حال تعویض است.
+  const appliedLook = currentLookId(state.map) || state.lookId;
   const key = [
     template,
-    state.lookId,
+    appliedLook,
     pixelRatio,
     state.showStreetNames ? 'st' : 'nost',
     state.a.lat, state.a.lon,
@@ -355,6 +550,7 @@ async function bootMap() {
       updateDerived();
       setActivePicker(key);
       schedulePreview(120);
+      scheduleSave();
     });
 
     setStreetNames(state.map, state.showStreetNames);
@@ -412,6 +608,7 @@ function placePoint(key, lat, lon, { from = 'tap', focus = false } = {}) {
   setActivePicker(state.active);
   updateDerived();
   schedulePreview(from === 'tap' ? 120 : 60);
+  scheduleSave();
 }
 
 function setPoint(key, lat, lon) {
@@ -640,6 +837,35 @@ async function exportCard(template, { share = false } = {}) {
 // راه اندازی رابط
 // ---------------------------------------------------------------------------
 
+const lookButtons = () => Array.from(document.querySelectorAll('[data-look]'));
+const themeButtons = () => Array.from(document.querySelectorAll('[data-theme]'));
+const tplButtons = () => Array.from(document.querySelectorAll('.controls [data-template]'));
+
+// یک نقطه انتخاب برای استایل نقشه؛ theme و look با هم هماهنگ می مانند.
+async function selectLook(lookId, { pin = false, silent = false } = {}) {
+  if (!lookId) return;
+  if (pin) state.lookPinned = true;
+
+  if (lookId !== state.lookId) {
+    state.lookId = lookId;
+    try {
+      await applyLook(state.map, lookId);
+    } catch (error) {
+      if (!silent) {
+        console.error(error);
+        toast('استایل نقشه عوض نشد', 'error');
+      }
+    }
+  }
+  setPressed(lookButtons(), 'look', lookId);
+
+  const look = LOOKS.find((item) => item.id === lookId);
+  if (look?.cardTheme && !state.themePinned) {
+    state.theme = look.cardTheme;
+    setPressed(themeButtons(), 'theme', state.theme);
+  }
+}
+
 function wireUI() {
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => setActiveTab(tab.dataset.tab));
@@ -664,6 +890,7 @@ function wireUI() {
       state.showStreetNames = streetToggle.checked;
       setStreetNames(state.map, state.showStreetNames);
       schedulePreview(80);
+      scheduleSave();
     });
   }
 
@@ -675,40 +902,22 @@ function wireUI() {
     form.addEventListener('input', () => {
       readForm();
       schedulePreview();
+      scheduleSave();
     });
   }
 
-  const lookButtons = Array.from(document.querySelectorAll('[data-look]'));
-  const themeButtons = () => Array.from(document.querySelectorAll('[data-theme]'));
-
-  // یک نقطه انتخاب برای استایل نقشه؛ theme و look با هم هماهنگ می مانند.
-  async function selectLook(lookId, { pin = false, silent = false } = {}) {
-    if (!lookId) return;
-    if (pin) state.lookPinned = true;
-
-    if (lookId !== state.lookId) {
-      state.lookId = lookId;
-      try {
-        await applyLook(state.map, lookId);
-      } catch (error) {
-        if (!silent) {
-          console.error(error);
-          toast('استایل نقشه عوض نشد', 'error');
-        }
-      }
-    }
-    setPressed(lookButtons, 'look', lookId);
-
-    const look = LOOKS.find((item) => item.id === lookId);
-    if (look?.cardTheme && !state.themePinned) {
-      state.theme = look.cardTheme;
-      setPressed(themeButtons(), 'theme', state.theme);
-    }
+  const resetBtn = $('btn-reset');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      clearState();
+      toast('داده ذخیره شده پاک شد');
+    });
   }
 
-  lookButtons.forEach((btn) => {
+  lookButtons().forEach((btn) => {
     btn.addEventListener('click', () => {
       selectLook(btn.dataset.look, { pin: true }).then(() => schedulePreview(80));
+      scheduleSave();
     });
   });
 
@@ -718,11 +927,10 @@ function wireUI() {
       state.themePinned = true;
       setPressed(themeButtons(), 'theme', state.theme);
       schedulePreview(80);
+      scheduleSave();
     });
   });
 
-  const tplButtons = () =>
-    Array.from(document.querySelectorAll('.controls [data-template]'));
   tplButtons().forEach((btn) => {
     btn.addEventListener('click', async () => {
       state.template = btn.dataset.template;
@@ -731,6 +939,7 @@ function wireUI() {
       // نقشه کارت از همان استایلی می آید که کاربر در تب نقشه انتخاب کرده؛
       // قالب چاپی دیگر استایل را عوض نمی کند.
       schedulePreview(80);
+      scheduleSave();
     });
   });
 
@@ -744,12 +953,22 @@ function fillInitialForm() {
     const node = $(id);
     if (node && value != null) node.value = value;
   };
+  set('card-title', state.title);
+  set('a-callsign', state.a.callsign);
+  set('a-name', state.a.name);
+  set('a-qth', state.a.qth);
+  set('b-callsign', state.b.callsign);
+  set('b-name', state.b.name);
+  set('b-qth', state.b.qth);
   set('q-date', state.qso.dateUTC);
   set('q-time', state.qso.timeUTC);
   set('q-band', state.qso.band);
   set('q-mode', state.qso.mode);
   set('q-rst-sent', state.qso.rstSent);
   set('q-rst-received', state.qso.rstReceived);
+  set('q-net', state.qso.network);
+  set('q-ch', state.qso.channel);
+  syncPmrFields();
 }
 
 function initTelegram() {
@@ -772,8 +991,8 @@ async function main() {
   updateDerived();
   setActivePicker(state.active);
 
-  const lookButtons = Array.from(document.querySelectorAll('[data-look]'));
-  if (lookButtons.length) setPressed(lookButtons, 'look', state.lookId);
+  const looks = lookButtons();
+  if (looks.length) setPressed(looks, 'look', state.lookId);
 
   try {
     state.fontCss = await loadFontFaceCss();
@@ -782,6 +1001,13 @@ async function main() {
   }
 
   await bootMap();
+
+  // بازیابی بعد از آماده شدن نقشه، تا مارکرها و snapshot از همان اول درست باشند.
+  try {
+    await restoreCard();
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 main();

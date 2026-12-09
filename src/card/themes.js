@@ -74,7 +74,11 @@ export const THEMES = {
     mapShadow: '#05080d',
     mapHighlight: '#c3a97e',
     mapGamma: 0.9,
-    mapGrade: 'duotone',
+    // duotone هر نقشه ای را به رمپ طلایی تبدیل می کرد و استایل انتخابی کاربر
+    // در کارت دیده نمی شد؛ فقط کمی گرم و کمی کم رنگ می کنیم.
+    mapGrade: 'soft',
+    mapSaturate: 0.82,
+    mapWarm: { r: 0.05, g: 1, b: 0.94 },
     mapWash: '#0d1722',
     mapWashOpacity: 0.10,
 
