@@ -11,7 +11,11 @@
  */
 
 const ENDPOINT = 'https://nominatim.openstreetmap.org/search';
+const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
 const MIN_GAP_MS = 1100;
+// هر تلاش بیشتر از این طول بکشد رها می شود؛ در ایران هر دو سرویس ممکن است
+// بی پاسخ بمانند و کاربر نباید ده ها ثانیه منتظر بماند.
+const ATTEMPT_TIMEOUT_MS = 4500;
 
 const MESSAGES = {
   EMPTY: 'برای جستجو حداقل دو حرف بنویسید.',
@@ -37,6 +41,8 @@ export class GeocodeError extends Error {
 let lastCallAt = 0;
 /** The request still in flight, so a newer search can supersede it. */
 let pending = null;
+/** سرویسی که آخرین بار جواب داد؛ دفعه بعد اول امتحان می شود. */
+let preferred = 'nominatim';
 
 /** Abort the request currently in flight, if any. */
 export function cancelPending() {
@@ -198,9 +204,40 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
   // Supersede whatever is still on the wire.
   cancelPending();
 
+  const count = normalizeLimit(limit);
+  const order =
+    preferred === 'photon'
+      ? [PROVIDERS.photon, PROVIDERS.nominatim]
+      : [PROVIDERS.nominatim, PROVIDERS.photon];
+
+  for (const provider of order) {
+    const results = await askProvider(provider, text, count, signal);
+    if (results === null) continue; // قطع شبکه یا تایم اوت: سرویس بعدی
+
+    preferred = provider.id;
+    if (results.length === 0) {
+      throw new GeocodeError('NO_RESULTS', MESSAGES.NO_RESULTS);
+    }
+    return results;
+  }
+
+  throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
+}
+
+/**
+ * یک درخواست به یک سرویس. خروجی null یعنی این سرویس جواب نداد (شبکه یا تایم اوت)
+ * و باید سرویس بعدی امتحان شود. لغو کاربر و سقف نرخ استثنا پرتاب می کنند.
+ */
+async function askProvider(provider, text, count, signal) {
   const controller = new AbortController();
   const entry = { controller };
   pending = entry;
+
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, ATTEMPT_TIMEOUT_MS);
 
   let onExternalAbort = null;
   if (signal && typeof signal.addEventListener === 'function') {
@@ -209,32 +246,26 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
   }
 
   const cleanup = () => {
+    clearTimeout(timer);
     if (signal && onExternalAbort && typeof signal.removeEventListener === 'function') {
       signal.removeEventListener('abort', onExternalAbort);
     }
     if (pending === entry) pending = null;
   };
 
-  const params = new URLSearchParams({
-    format: 'jsonv2',
-    limit: String(normalizeLimit(limit)),
-    'accept-language': 'fa',
-    q: text,
-  });
-  const url = `${ENDPOINT}?${params.toString()}`;
-
   let response;
   try {
-    response = await globalThis.fetch(url, {
+    response = await globalThis.fetch(provider.url(text, count), {
       method: 'GET',
       signal: controller.signal,
     });
   } catch (err) {
     cleanup();
+    if (timedOut) return null;
     if (isAbortError(err) || controller.signal.aborted) {
       throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
     }
-    throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
+    return null;
   }
 
   if (response && response.status === 429) {
@@ -243,7 +274,7 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
   }
   if (!response || response.ok === false) {
     cleanup();
-    throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
+    return null;
   }
 
   let body;
@@ -251,27 +282,114 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
     body = await response.json();
   } catch (err) {
     cleanup();
+    if (timedOut) return null;
     if (controller.signal.aborted) {
       throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
     }
-    throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
+    return null;
   }
 
   cleanup();
 
-  if (controller.signal.aborted) {
+  if (controller.signal.aborted && !timedOut) {
     throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
   }
-  if (!Array.isArray(body)) {
-    throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
+  if (signal && signal.aborted) {
+    throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
   }
 
-  const results = body
-    .map((feature, index) => mapFeature(feature, index))
-    .filter((item) => item !== null && item.name);
-
-  if (results.length === 0) {
-    throw new GeocodeError('NO_RESULTS', MESSAGES.NO_RESULTS);
-  }
-  return results;
+  return provider.parse(body);
 }
+
+// ---------------------------------------------------------------------------
+// سرویس ها
+// ---------------------------------------------------------------------------
+
+const PHOTON_KIND = {
+  house: 'road',
+  street: 'road',
+  locality: 'village',
+  district: 'region',
+  city: 'city',
+  county: 'region',
+  state: 'region',
+  country: 'country',
+};
+
+function photonKind(properties) {
+  const type = properties && typeof properties.type === 'string' ? properties.type.toLowerCase() : '';
+  if (Object.prototype.hasOwnProperty.call(PHOTON_KIND, type)) return PHOTON_KIND[type];
+  if (type === 'village' || type === 'hamlet') return 'village';
+  return 'other';
+}
+
+/** Photon همان GeoJSON می دهد: features[].geometry.coordinates = [lon, lat]. */
+function parsePhoton(body) {
+  const features = body && Array.isArray(body.features) ? body.features : null;
+  if (!features) return [];
+
+  const out = [];
+  features.forEach((feature, index) => {
+    const coords = feature && feature.geometry && feature.geometry.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) return;
+
+    const lon = Number(coords[0]);
+    const lat = Number(coords[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
+
+    const properties = (feature && feature.properties) || {};
+    const name = String(
+      properties.name || properties.street || properties.city || properties.state || properties.country || '',
+    ).trim();
+    if (!name) return;
+
+    const detailParts = [];
+    for (const key of ['street', 'district', 'city', 'county', 'state', 'country']) {
+      const value = properties[key];
+      if (typeof value !== 'string') continue;
+      const part = value.trim();
+      if (!part || part === name || detailParts.includes(part)) continue;
+      detailParts.push(part);
+    }
+
+    const id =
+      properties.osm_id !== undefined && properties.osm_id !== null
+        ? `${properties.osm_type || 'node'}/${properties.osm_id}`
+        : `photon/${index}`;
+
+    out.push({ id, name, detail: detailParts.join('، '), lat, lon, kind: photonKind(properties) });
+  });
+
+  return out;
+}
+
+const PROVIDERS = {
+  nominatim: {
+    id: 'nominatim',
+    url(text, limit) {
+      const params = new URLSearchParams({
+        format: 'jsonv2',
+        limit: String(limit),
+        'accept-language': 'fa',
+        q: text,
+      });
+      return `${ENDPOINT}?${params.toString()}`;
+    },
+    parse(body) {
+      if (!Array.isArray(body)) return [];
+      return body
+        .map((feature, index) => mapFeature(feature, index))
+        .filter((item) => item !== null && item.name);
+    },
+  },
+
+  photon: {
+    id: 'photon',
+    url(text, limit) {
+      const params = new URLSearchParams({ q: text, limit: String(limit) });
+      return `${PHOTON_ENDPOINT}?${params.toString()}`;
+    },
+    parse: parsePhoton,
+  },
+};

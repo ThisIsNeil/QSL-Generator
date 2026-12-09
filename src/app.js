@@ -851,7 +851,7 @@ function wireSearch() {
         }, 1250);
         return;
       }
-      const text = 'جستجو انجام نشد. اتصال اینترنت را بررسی کن.';
+      const text = 'جستجوی مکان جواب نداد. روی نقشه بزن، یا «اینجام» را بزن.';
       message(text, 'place__error');
     }
   }
