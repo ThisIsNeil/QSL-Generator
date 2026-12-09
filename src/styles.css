@@ -804,12 +804,13 @@ body {
   color: #d98a76;
 }
 
-/* --- map look picker: one tight row of four chips on every screen */
+/* --- map look picker: snap scrolling strip so seven looks fit any screen */
 
 .looks {
   display: grid;
-  gap: 5px;
-  margin-top: 10px;
+  gap: 6px;
+  margin-top: 12px;
+  min-width: 0;
 }
 
 .looks__label {
@@ -819,18 +820,27 @@ body {
 }
 
 .seg.seg--looks {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 3px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.seg--looks::-webkit-scrollbar {
+  display: none;
 }
 
 .seg--looks .seg__btn {
+  flex: 0 0 auto;
   height: 44px;
-  min-width: 0;
-  padding: 0 4px;
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 76px;
+  padding: 0 14px;
+  font-size: 12px;
+  scroll-snap-align: start;
   white-space: nowrap;
 }
 
@@ -1311,7 +1321,9 @@ select:focus-visible {
   }
 
   .seg--looks .seg__btn {
-    font-size: 10.5px;
+    min-width: 72px;
+    padding: 0 11px;
+    font-size: 11.5px;
   }
 }
 
@@ -1326,3 +1338,7 @@ select:focus-visible {
     padding-inline: 22px;
   }
 }
+
+/* هر عنصری که hidden است باید واقعا پنهان شود؛ قاعده نمایش .pair و .field
+   این ویژگی پیش فرض مرورگر را خنثی می کرد (شبکه و کانال با باند خالی هم دیده می شد). */
+[hidden] { display: none !important; }
