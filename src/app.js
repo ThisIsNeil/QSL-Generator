@@ -4,7 +4,7 @@
  * هیچ داده ای به سرور نمی رود.
  */
 
-import { haversineKm, formatDistance, maidenhead } from './geo.js';
+import { haversineKm, formatDistance, maidenhead, toPersianDigits } from './geo.js';
 import { normalizeCallsign, nowUtcParts, formatUtcForCard } from './qso.js';
 import { currentPosition, locationSupport, LocationError } from './location.js';
 import { searchPlaces, cancelPending, GeocodeError } from './geocode.js';
@@ -43,7 +43,7 @@ const state = {
   distanceKm: null,
   a: emptyStation(),
   b: emptyStation(),
-  qso: { ...nowUtcParts(), band: '20m', mode: 'SSB', rstSent: '59', rstReceived: '59' },
+  qso: { ...nowUtcParts(), band: '', mode: '', network: 'شریان', channel: '1', rstSent: '59', rstReceived: '59' },
 };
 
 function emptyStation() {
@@ -187,8 +187,28 @@ function readForm() {
   state.qso.mode = read('q-mode');
   state.qso.rstSent = read('q-rst-sent').trim();
   state.qso.rstReceived = read('q-rst-received').trim();
+  state.qso.network = read('q-net').trim() || 'شریان';
+  state.qso.channel = read('q-ch') || '1';
 
+  syncPmrFields();
   updateDerived();
+}
+
+/** شبکه و کانال فقط وقتی باند «بی سیم 446» انتخاب شده معنی دارند. */
+function syncPmrFields() {
+  const pmr = $('pmr-fields');
+  if (!pmr) return;
+  const on = state.qso.band === 'pmr';
+  pmr.hidden = !on;
+  if (!on) return;
+
+  const modeSelect = $('q-mode');
+  if (modeSelect) modeSelect.value = 'FM';
+
+  const net = $('q-net');
+  const ch = $('q-ch');
+  if (net && !net.value) net.value = state.qso.network || 'شریان';
+  if (ch && !ch.value) ch.value = state.qso.channel || '1';
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +233,8 @@ function schedulePreview(delay = 380) {
 function cardModel(template) {
   // تاریخ روی کارت شمسی است؛ برچسب ISO میلادی روی کارت معنی ندارد.
   const when = formatUtcForCard(state.qso);
+  const isPmr = state.qso.band === 'pmr';
+
   return {
     title: state.title || DEFAULT_TITLE,
     a: { ...state.a },
@@ -221,6 +243,12 @@ function cardModel(template) {
       ...state.qso,
       dateUTC: when.date ? when.date.replace(/-/g, '/') : '',
       timeUTC: when.time || '',
+      // بی سیم 446 باند نیست، مجموعه ای از کانال ها روی یک شبکه است؛ برچسب
+      // باند و مود به همان شکل خوانا درمی آید.
+      band: isPmr ? 'بی سیم 446' : state.qso.band,
+      mode: isPmr
+        ? `${state.qso.network || 'شریان'} · CH ${toPersianDigits(state.qso.channel || '1')}`
+        : state.qso.mode,
     },
     theme: state.theme,
     template,

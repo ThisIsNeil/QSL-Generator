@@ -806,7 +806,7 @@ function fitPath(map, path) {
   const element = map.getContainer();
   const width = (element && element.clientWidth) || 640;
   const height = (element && element.clientHeight) || 400;
-  const pad = Math.max(36, Math.round(Math.min(width, height) * 0.16));
+  const pad = Math.max(22, Math.round(Math.min(width, height) * 0.07));
 
   map.fitBounds(bounds, {
     padding: {
