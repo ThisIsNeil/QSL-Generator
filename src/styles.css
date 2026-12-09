@@ -1060,7 +1060,7 @@ select.input option {
 
 .controls {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 10px;
   margin-top: 12px;
 }
@@ -1072,6 +1072,7 @@ select.input option {
   color: var(--ink-3);
 }
 
+/* ردیف تم ها شش دکمه دارد؛ در چند خط می پیچد و هر دکمه جای کافی دارد. */
 .seg {
   display: flex;
   gap: 3px;
@@ -1079,6 +1080,18 @@ select.input option {
   border: 1px solid var(--line-soft);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.03);
+}
+
+.seg--wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 4px;
+}
+
+.seg--wrap .seg__btn {
+  min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .seg__btn {

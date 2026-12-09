@@ -23,8 +23,10 @@ const FORMATS = {
     key: 'digital-16x9',
     w: 1920,
     h: 1080,
-    mapPad: 1.24,
-    mapBias: 0.43,
+    // ۱.۲۴ به ۱.۱۰ کم شد: کادر نقشه ۱۳٪ بزرگنمایی بیشتر دارد و مارکرها با
+    // حاشیه ی امن ۲۹ پیکسل داخل کادر می مانند.
+    mapPad: 1.1,
+    mapBias: 0.42,
     panel: { x: 88, y: 88, w: 960, h: 768 },
     rail: { x: 1112, y: 88, w: 720 },
     head: { overline: 118, title: 202, rule: 240 },
@@ -46,8 +48,8 @@ const FORMATS = {
     key: 'print-a6',
     w: 1748,
     h: 1240,
-    mapPad: 1.18,
-    mapBias: 0.41,
+    mapPad: 1.12,
+    mapBias: 0.42,
     panel: { x: 70, y: 236, w: 1608, h: 470 },
     head: { overline: 108, title: 182, rule: 214 },
     blocks: { aX: 1678, bX: 70, top: 742, divider: 874, divTop: 706, divBottom: 988 },
@@ -156,9 +158,16 @@ const mercY = (lat) => {
 const unmercX = (x) => x * 360 - 180;
 const unmercY = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * R2D;
 
-const MIN_SPAN = 0.0002; // ~ 8 km at Iran latitudes، تا فاصله چند کیلومتری هم شهر را نشان بدهد نه استان را
+const MIN_SPAN = 0.00006; // ~ 2 km at Iran latitudes؛ دو ایستگاه نزدیک هم هم جزئیات خیابان را نشان می دهند
 
-function boundsFor(a, b, aspect, pad, bias) {
+// pad ضریب فضای دور محتواست: ۱ یعنی خود جعبه، ۱.۱ یعنی ۱۰٪ بیشتر.
+// bias سهم همان فضای اضافه در بالای محتواست (۰.۵ = وسط)؛ با مقدار کمتر از
+// نیم، پایین کادر بازتر می ماند تا صفحه فاصله روی مارکر نیفتد. چون فضای
+// اضافه بین دو طرف تقسیم می شود، هیچ نقطه ای به لبه نمی چسبد و بزرگنمایی
+// بدون بریدن مارکر ممکن می شود.
+// `arc` نقطه های مسیر دایره عظیم است؛ جعبه شامل قوس هم می شود تا مسیر روی
+// کادر بریده نشود (مسیر بین دو ایستگاه هم عرض، به سمت قطب خم می شود).
+function boundsFor(a, b, aspect, pad, bias, arc) {
   const ok = a && b && isNum(a.lat) && isNum(a.lon) && isNum(b.lat) && isNum(b.lon);
   const ax = ok ? mercX(a.lon) : mercX(51.4);
   const ay = ok ? mercY(a.lat) : mercY(35.7);
@@ -169,23 +178,38 @@ function boundsFor(a, b, aspect, pad, bias) {
   const bx = mercX(bLon);
   const by = ok ? mercY(b.lat) : mercY(36.3);
 
-  let dx = Math.max(Math.abs(ax - bx), MIN_SPAN);
-  let dy = Math.max(Math.abs(ay - by), MIN_SPAN);
+  let minX = Math.min(ax, bx);
+  let maxX = Math.max(ax, bx);
+  let minY = Math.min(ay, by);
+  let maxY = Math.max(ay, by);
+
+  for (const p of arc || []) {
+    const px = mercX(p.lon);
+    const py = mercY(p.lat);
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+
+  let dx = Math.max(maxX - minX, MIN_SPAN);
+  let dy = Math.max(maxY - minY, MIN_SPAN);
   if (dx / dy < aspect) dx = dy * aspect;
   else dy = dx / aspect;
 
-  dx *= pad;
-  dy *= pad;
+  const p = isNum(pad) && pad > 1 ? pad : 1.1;
+  const slackX = dx * (p - 1);
+  const slackY = dy * (p - 1);
 
-  const cx = (ax + bx) / 2;
-  const cy = (ay + by) / 2;
-  const fy = isNum(bias) ? bias : 0.5;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const fy = isNum(bias) ? Math.min(1, Math.max(0, bias)) : 0.42;
 
   return {
-    west: unmercX(cx - dx / 2),
-    east: unmercX(cx + dx / 2),
-    north: unmercY(cy - fy * dy),
-    south: unmercY(cy + (1 - fy) * dy)
+    west: unmercX(cx - dx / 2 - slackX / 2),
+    east: unmercX(cx + dx / 2 + slackX / 2),
+    north: unmercY(cy - dy / 2 - fy * slackY),
+    south: unmercY(cy + dy / 2 + (1 - fy) * slackY)
   };
 }
 
@@ -203,7 +227,14 @@ export function mapFit(card, template) {
     width: w,
     height: h,
     aspect,
-    bounds: boundsFor(card && card.a, card && card.b, aspect, fmt.mapPad, fmt.mapBias)
+    bounds: boundsFor(
+      card && card.a,
+      card && card.b,
+      aspect,
+      fmt.mapPad,
+      fmt.mapBias,
+      arcPoints(card && card.a, card && card.b)
+    )
   };
 }
 
@@ -215,6 +246,19 @@ function project(lat, lon, fit, panel) {  const b = fit.bounds;
   const fx = (mercX(lon) - x0) / (x1 - x0);
   const fy = (mercY(lat) - y0) / (y1 - y0);
   return { x: panel.x + fx * panel.w, y: panel.y + fy * panel.h };
+}
+
+// نمونه های مسیر دایره عظیم با طول جغرافیایی پیوسته. هم قاب کردن نقشه و هم
+// کشیدن مسیر روی کارت از همین لیست استفاده می کنند تا دو محاسبه از هم جدا نشوند.
+function arcPoints(a, b, n = 48) {
+  if (!a || !b || !isNum(a.lat) || !isNum(a.lon) || !isNum(b.lat) || !isNum(b.lon)) return [];
+  const path = greatCircle({ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }, n);
+  // عبور از خط تاریخ: هر نقطه به نقطه ی قبلی نزدیک می ماند، نه پرش ۳۶۰ درجه.
+  for (let i = 1; i < path.length; i++) {
+    while (path[i].lon - path[i - 1].lon > 180) path[i].lon -= 360;
+    while (path[i].lon - path[i - 1].lon < -180) path[i].lon += 360;
+  }
+  return path;
 }
 
 function greatCircle(a, b, n) {
@@ -386,10 +430,13 @@ function overlaps(a, b) {
 }
 
 // Marker labels move around the point until they clear the panel edge, the
-// distance plate and each other. If nothing fits, the label is dropped.
+// distance plate and each other. A chip never leaves the panel and never sits
+// on its own dot; a candidate that does not fit is skipped instead of being
+// squashed against the edge. If nothing fits, the label is dropped.
 function placeLabel(p, tw, th, rect, obstacle, taken) {
   const gap = 22;
-  const inset = 10;
+  const inset = 12;
+  const dot = { x: p.x - 15, y: p.y - 15, w: 30, h: 30 };
   const candidates = [
     { x: p.x - tw / 2, y: p.y - gap - th },
     { x: p.x - tw / 2, y: p.y + gap },
@@ -397,16 +444,32 @@ function placeLabel(p, tw, th, rect, obstacle, taken) {
     { x: p.x - gap - tw, y: p.y - th / 2 }
   ];
 
+  const clamp = (c) => ({
+    x: Math.min(Math.max(c.x, rect.x + inset), rect.x + rect.w - tw - inset),
+    y: Math.min(Math.max(c.y, rect.y + inset), rect.y + rect.h - th - inset),
+    w: tw,
+    h: th
+  });
+  const fits = (c) =>
+    c.x >= rect.x + inset &&
+    c.y >= rect.y + inset &&
+    c.x + tw <= rect.x + rect.w - inset &&
+    c.y + th <= rect.y + rect.h - inset;
+  const clear = (box) => {
+    if (obstacle && overlaps(box, obstacle)) return false;
+    if (overlaps(box, dot)) return false;
+    return !taken.some((t) => overlaps(box, t));
+  };
+
   for (const c of candidates) {
-    const box = {
-      x: Math.min(Math.max(c.x, rect.x + inset), rect.x + rect.w - tw - inset),
-      y: Math.min(Math.max(c.y, rect.y + inset), rect.y + rect.h - th - inset),
-      w: tw,
-      h: th
-    };
-    if (obstacle && overlaps(box, obstacle)) continue;
-    if (taken.some((t) => overlaps(box, t))) continue;
-    return box;
+    if (!fits(c)) continue;
+    const box = { x: c.x, y: c.y, w: tw, h: th };
+    if (clear(box)) return box;
+  }
+  // تنگنای لبه: چسبیده به لبه امتحان می شود، ولی هیچ وقت بیرون کادر نمی رود.
+  for (const c of candidates) {
+    const box = clamp(c);
+    if (clear(box)) return box;
   }
   return null;
 }
@@ -460,28 +523,32 @@ function mapPanel(o) {
     out.push(`<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="${tk.surfaceAlt}"/>`);
   }
 
+  // تون کردن نقشه با یک لایه رنگ تخت، کنتراست جاده و برچسب را می خورد؛
+  // تمی که واقعا بخواهد این کار را بکند مقدار می دهد (بیشتر تم ها صفرند).
   if (tk.mapWashOpacity > 0) {
     out.push(`<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="${tk.mapWash}" opacity="${tk.mapWashOpacity}"/>`);
   }
-  out.push(`<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="url(#vignette)"/>`);
-  out.push(`<rect x="${r(x)}" y="${r(y + h * 0.42)}" width="${r(w)}" height="${r(h * 0.58)}" fill="url(#scrim)"/>`);
+  // وینیت فقط گوشه ها را کمی می خواباند؛ مرکز کادر دست نمی خورد.
+  if (tk.vignetteOpacity > 0) {
+    out.push(`<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="url(#vignette)"/>`);
+  }
+  // scrim فقط نوار پایین را می گیرد تا صفحه فاصله بنشیند، نه نصف نقشه.
+  const scrimOpacity = isNum(tk.scrimOpacity) ? tk.scrimOpacity : 0.28;
+  if (scrimOpacity > 0) {
+    out.push(
+      `<rect x="${r(x)}" y="${r(y + h * 0.62)}" width="${r(w)}" height="${r(h * 0.38)}" fill="url(#scrim)"/>`
+    );
+  }
 
   /* route + markers, from the real coordinates */
   if (pa && pb) {
-    const path = greatCircle(
-      { lat: card.a.lat, lon: card.a.lon },
-      { lat: card.b.lat, lon: card.b.lon },
-      48
-    );
-    // keep the sequence continuous across the antimeridian
-    for (let i = 1; i < path.length; i++) {
-      while (path[i].lon - path[i - 1].lon > 180) path[i].lon -= 360;
-      while (path[i].lon - path[i - 1].lon < -180) path[i].lon += 360;
-    }
+    const path = arcPoints(card.a, card.b);
     const pts = path.map((p) => project(p.lat, p.lon, fit, rect));
 
     const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${r(p.x)} ${r(p.y)}`).join(' ');
-    out.push(`<path d="${d}" fill="none" stroke="${tk.routeGlow}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`);
+    // casing متضاد با رنگ خط: مسیر روی نقشه تیره و روشن هر دو خوانده می شود.
+    const casing = tk.routeCasing || 'rgba(255,255,255,0.6)';
+    out.push(`<path d="${d}" fill="none" stroke="${casing}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`);
     out.push(`<path d="${d}" fill="none" stroke="${tk.route}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`);
 
     const mid = pts[Math.floor(pts.length / 2)];
@@ -580,12 +647,12 @@ export function buildCardSvg(card = {}, opts = {}) {
         <stop offset="1" stop-color="${tk.bgDeep}"/>
       </linearGradient>
       <radialGradient id="vignette" cx="0.5" cy="0.46" r="0.78">
-        <stop offset="0.42" stop-color="${tk.vignette}" stop-opacity="0"/>
-        <stop offset="1" stop-color="${tk.vignette}" stop-opacity="${tk.vignetteOpacity}"/>
+        <stop offset="0.58" stop-color="${tk.vignette}" stop-opacity="0"/>
+        <stop offset="1" stop-color="${tk.vignette}" stop-opacity="${isNum(tk.vignetteOpacity) ? tk.vignetteOpacity : 0.2}"/>
       </radialGradient>
       <linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="${tk.vignette}" stop-opacity="0"/>
-        <stop offset="1" stop-color="${tk.vignette}" stop-opacity="0.72"/>
+        <stop offset="1" stop-color="${tk.vignette}" stop-opacity="${isNum(tk.scrimOpacity) ? tk.scrimOpacity : 0.28}"/>
       </linearGradient>
       <clipPath id="panelClip">
         <rect x="${fmt.panel.x}" y="${fmt.panel.y}" width="${fmt.panel.w}" height="${fmt.panel.h}"/>
@@ -611,6 +678,12 @@ export function buildCardSvg(card = {}, opts = {}) {
   out.push(styleBlocks.join(''));
   out.push(defs);
   out.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="url(#bg)"/>`);
+
+  // دانه فقط روی زمینه ی کارت می نشیند، نه روی نقشه: تصویر نقشه بعد از این
+  // رسم می شود و کاملا روی آن را می پوشاند.
+  if (tk.grainOpacity > 0) {
+    out.push(`<rect x="0" y="0" width="${W}" height="${H}" filter="url(#grain)" opacity="${tk.grainOpacity}"/>`);
+  }
 
   if (!isPrint) {
     const railRight = fmt.rail.x + fmt.rail.w;
@@ -865,10 +938,6 @@ export function buildCardSvg(card = {}, opts = {}) {
         opacity: 0.9
       })
     );
-  }
-
-  if (tk.grainOpacity > 0) {
-    out.push(`<rect x="0" y="0" width="${W}" height="${H}" filter="url(#grain)" opacity="${tk.grainOpacity}"/>`);
   }
 
   out.push('</svg>');

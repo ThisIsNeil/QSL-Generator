@@ -860,28 +860,28 @@ export const LOOKS = [
   {
     id: 'mono',
     label: 'خط ساده',
-    cardTheme: 'paper',
+    cardTheme: 'sade',
     baseStyleUrl: STYLE_POSITRON,
     recolor: recolorMono
   },
   {
     id: 'daylight',
     label: 'روز روشن',
-    cardTheme: 'paper',
+    cardTheme: 'sade',
     baseStyleUrl: STYLE_POSITRON,
     recolor: recolorDaylight
   },
   {
     id: 'blueprint',
     label: 'طرح مهندسی',
-    cardTheme: 'night-gold',
+    cardTheme: 'turquoise',
     baseStyleUrl: STYLE_LIBERTY,
     recolor: recolorBlueprint
   },
   {
     id: 'sepia',
     label: 'کاغذ سپیا',
-    cardTheme: 'paper',
+    cardTheme: 'sepia',
     baseStyleUrl: STYLE_LIBERTY,
     recolor: recolorSepia
   }

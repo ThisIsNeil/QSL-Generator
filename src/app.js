@@ -26,6 +26,7 @@ import {
   MAP_UNAVAILABLE,
 } from './map.js';
 import { buildCardSvg, mapFit, FORMATS } from './card/template.js';
+import { THEMES, PRINT_BASE } from './card/themes.js';
 import { loadFontFaceCss } from './fontface.js';
 import { svgToPng, saveBlob } from './raster.js';
 import { loadState, saveState, clearState } from './store.js';
@@ -555,10 +556,15 @@ async function drawCard(template, pixelRatio) {
     { fontFaceCss: state.fontCss, attribution: attributionHtml(state.map) },
   );
 
+  // رنگ زمینه ی canvas فقط برای لبه های نیمه شفاف است؛ از خود تم می آید تا
+  // تم های تازه هم حاشیه ی سفید یا سیاه نگیرند.
+  const paper = template === 'print-a6';
+  const background = paper ? PRINT_BASE.bg : (THEMES[state.theme]?.bg || THEMES['night-gold'].bg);
+
   const { blob } = await svgToPng(svg, {
     width: format.w,
     height: format.h,
-    background: state.theme === 'paper' ? '#f7f1e3' : '#0b111a',
+    background,
   });
 
   return { blob, svg, format };
