@@ -50,19 +50,100 @@
       <main class="main">
         <!-- ============================== map tab -->
         <section class="view is-active" id="panel-map" role="tabpanel" aria-labelledby="tab-map">
-          <div class="mapwrap">
-            <div class="map" id="map" aria-label="نقشه انتخاب ایستگاه"></div>
-
-            <div class="picker" role="group" aria-label="کدام ایستگاه روی نقشه">
-              <button class="picker__btn is-active" id="pick-a" data-station="a" type="button">ایستگاه من</button>
-              <button class="picker__btn" id="pick-b" data-station="b" type="button">ایستگاه مقابل</button>
+          <!-- the map takes the screen; the form below it scrolls -->
+          <div class="mapstage">
+            <div class="mapwrap">
+              <div class="map" id="map" aria-label="نقشه انتخاب ایستگاه"></div>
             </div>
 
-            <p class="map__hint" id="map-hint">روی نقشه بزنید تا نقطه ایستگاه ثبت شود.</p>
+            <!-- search sheet: slides up over the map only, the station bar stays visible -->
+            <section class="searchsheet" id="search-sheet" aria-label="جستجوی مکان" hidden>
+              <span class="searchsheet__grip" aria-hidden="true"></span>
+
+              <div class="searchsheet__head">
+                <div class="searchsheet__field">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <circle cx="10.8" cy="10.8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6" />
+                    <path d="M15.4 15.4 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+                  <input
+                    class="searchsheet__input"
+                    id="place-search"
+                    type="search"
+                    placeholder="نام شهر، روستا یا مکان"
+                    aria-label="نام مکان"
+                    autocomplete="off"
+                    enterkeyhint="search"
+                  />
+                </div>
+
+                <button class="searchsheet__close" id="btn-close-search" type="button" aria-label="بستن جستجو">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M7.5 7.5 16.5 16.5M16.5 7.5 7.5 16.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+
+              <ul class="searchresults" id="search-results" aria-label="نتایج جستجو"></ul>
+            </section>
+
+            <!-- optional but recommended: tapping the dimmed map closes the sheet -->
+            <button
+              class="searchsheet__scrim"
+              id="search-scrim"
+              type="button"
+              tabindex="-1"
+              aria-label="بستن جستجو"
+            ></button>
+          </div>
+
+          <!-- action bar: which station, where it is, and two ways to set it -->
+          <div class="mapbar">
+            <div class="stations" role="group" aria-label="ایستگاهی که ضربه بعدی روی نقشه تنظیم می کند">
+              <button class="station is-active" id="pick-a" data-station="a" type="button" aria-pressed="true">
+                <span class="station__dot" aria-hidden="true"></span>
+                <span class="station__role">ایستگاه من</span>
+              </button>
+              <button class="station" id="pick-b" data-station="b" type="button" aria-pressed="false">
+                <span class="station__dot" aria-hidden="true"></span>
+                <span class="station__role">ایستگاه مقابل</span>
+              </button>
+            </div>
+
+            <p class="mapbar__meta">
+              <span class="mapbar__item">
+                <span class="mapbar__k">لوکاتور</span>
+                <output class="mapbar__v" id="active-grid">—</output>
+              </span>
+              <span class="mapbar__item">
+                <span class="mapbar__k">مختصات</span>
+                <output class="mapbar__v is-empty" id="active-coords">—</output>
+              </span>
+            </p>
+
+            <div class="mapbar__actions">
+              <button class="placebtn placebtn--primary" id="btn-my-location" type="button">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M12 21c0 0 6.5-5.7 6.5-10.4a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  <circle cx="12" cy="10.4" r="2.3" fill="none" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+                <span>اینجام</span>
+              </button>
+
+              <button class="placebtn" id="btn-open-search" type="button" aria-expanded="false" aria-controls="search-sheet">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <circle cx="10.8" cy="10.8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M15.4 15.4 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+                <span>جستجوی مکان</span>
+              </button>
+            </div>
+
+            <p class="map__hint" id="map-hint" aria-live="polite">یا روی نقشه بزنید؛ نقطه برای ایستگاه انتخاب شده ثبت می شود.</p>
           </div>
 
           <div class="looks">
-            <span class="control__label" id="look-label">استایل نقشه</span>
+            <span class="looks__label" id="look-label">استایل نقشه</span>
             <div class="seg seg--looks" id="look-seg" role="group" aria-label="استایل نقشه" aria-labelledby="look-label">
               <button class="seg__btn is-active" data-look="night-gold" aria-pressed="true" type="button">شب و طلا</button>
               <button class="seg__btn" data-look="paper" aria-pressed="false" type="button">کاغذ قدیمی</button>

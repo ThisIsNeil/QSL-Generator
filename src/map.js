@@ -259,7 +259,17 @@ function ensureVisualCss() {
   if (!document.getElementById('qsl-map-style')) {
     const style = document.createElement('style');
     style.id = 'qsl-map-style';
-    style.textContent = MARKER_CSS;
+    // ساختار DOM خود MapLibre به این دو قاعده وابسته است. اگر CSS کتابخانه
+    // دیر برسد یا لود نشود، کانتینر بوم ارتفاع صفر می گیرد و نقشه ناپدید می شود.
+    style.textContent = `
+      /* CSS خود MapLibre با .maplibregl-map { position: relative } می آید و
+         بعد از استایل اپ لود می شود؛ با id جبران می کنیم تا کادر پر شود. */
+      #map { position: absolute; inset: 0; }
+      #map .maplibregl-canvas-container, .qsl-map .maplibregl-canvas-container {
+        position: absolute; inset: 0; height: 100%; width: 100%;
+      }
+      #map .maplibregl-canvas { width: 100%; height: 100%; }
+      ${MARKER_CSS}`;
     document.head.appendChild(style);
   }
 }
@@ -619,10 +629,20 @@ function syncMarkers(map, st) {
 
     const marker = new maplibregl.Marker({
       element: markerElement(station.callsign),
-      anchor: 'center'
+      anchor: 'center',
+      draggable: true
     })
       .setLngLat([station.lon, station.lat])
       .addTo(map);
+
+    // جابه جایی مارکر با انگشت، راه دوم اصلاح نقطه است.
+    marker.on('dragend', () => {
+      const ll = marker.getLngLat();
+      const handler = st.dragHandler || st.pendingDragHandler;
+      if (typeof handler === 'function') {
+        handler(key, ll.lat, ll.lng);
+      }
+    });
 
     st.markers[key] = marker;
   }
@@ -1180,4 +1200,35 @@ export function usedFallbackStyle(map) {
 export function currentLookId(map) {
   const st = state.get(map);
   return st ? st.lookId : DEFAULT_LOOK_ID;
+}
+
+// ---------------------------------------------------------------------------
+// تعامل نقطه گذاری
+// ---------------------------------------------------------------------------
+
+/** callback: (key, lat, lon) وقتی کاربر مارکر را با انگشت جابه جا می کند. */
+export function setStationDragHandler(map, handler) {
+  const st = state.get(map);
+  if (!st) return;
+  st.dragHandler = typeof handler === 'function' ? handler : null;
+}
+
+/** بعد از تغییر چیدمان یا چرخش دستگاه، نقشه باید ابعاد تازه بگیرد. */
+export function resizeMap(map) {
+  if (!map) return;
+  try {
+    map.resize();
+  } catch {
+    /* نقشه در حال ساخت است */
+  }
+}
+
+/** بردن دوربین روی یک نقطه؛ برای GPS و نتیجه جستجو. */
+export function focusPoint(map, lat, lon, zoom = 11) {
+  if (!map) return;
+  try {
+    map.easeTo({ center: [lon, lat], zoom, bearing: 0, pitch: 0, duration: 600 });
+  } catch {
+    map.jumpTo({ center: [lon, lat], zoom, bearing: 0, pitch: 0 });
+  }
 }

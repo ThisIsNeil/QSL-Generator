@@ -6,6 +6,8 @@
 
 import { haversineKm, formatDistance, maidenhead } from './geo.js';
 import { normalizeCallsign, nowUtcParts, formatUtcForCard } from './qso.js';
+import { currentPosition, locationSupport, LocationError } from './location.js';
+import { searchPlaces, cancelPending, GeocodeError } from './geocode.js';
 import {
   createMap,
   setStations,
@@ -13,6 +15,9 @@ import {
   applyLook,
   snapshotMap,
   warmSnapshot,
+  setStationDragHandler,
+  resizeMap,
+  focusPoint,
   attributionHtml,
   LOOKS,
   defaultLookId,
@@ -140,6 +145,26 @@ function updateDerived() {
     el.statusDistance.textContent =
       state.distanceKm == null ? '--' : formatDistance(state.distanceKm);
   }
+
+  // نوار ایستگاه فعال: مختصات و لوکاتور همان ایستگاهی که کلیک بعدی می نشیند.
+  const active = state[state.active];
+  const activeGrid = $('active-grid');
+  const activeCoords = $('active-coords');
+  if (activeGrid) {
+    activeGrid.textContent = active.grid || '—';
+    activeGrid.classList.toggle('is-empty', !active.grid);
+  }
+  if (activeCoords) {
+    activeCoords.textContent = coordsLabel(active);
+    activeCoords.classList.toggle('is-empty', !hasPoint(active));
+  }
+
+  document.querySelectorAll('[data-station]').forEach((btn) => {
+    btn.classList.toggle('has-point', hasPoint(state[btn.dataset.station]));
+  });
+
+  // نقشه snapshot باید بعد از عوض شدن مختصات از نو ساخته شود؛ کش با کلید
+  // مختصات کار می کند، پس اینجا کاری لازم نیست.
 }
 
 function readForm() {
@@ -287,25 +312,16 @@ async function bootMap() {
     state.map = await createMap({ container: el.map, lookId: state.lookId });
 
     state.map.on('click', (event) => {
-      const which = state.active;
-      state[which].lat = event.lngLat.lat;
-      state[which].lon = event.lngLat.lng;
+      placePoint(state.active, event.lngLat.lat, event.lngLat.lng, { from: 'tap' });
+    });
 
+    setStationDragHandler(state.map, (key, lat, lon) => {
+      state[key].lat = lat;
+      state[key].lon = lon;
+      state.active = key;
       pushStations();
-
-      if (hasPoint(state[OTHER[which]])) {
-        state.active = OTHER[which];
-        fitToStations(state.map, state.a, state.b).catch(() => {});
-      } else {
-        state.active = OTHER[which];
-        setActivePicker(state.active);
-        if (el.hint) {
-          el.hint.textContent = `نقطه ایستگاه ${state.active === 'a' ? 'من' : 'مقابل'} ثبت شد. حالا نقطه دیگر را بزنید.`;
-        }
-      }
-
-      setActivePicker(state.active);
       updateDerived();
+      setActivePicker(key);
       schedulePreview(120);
     });
 
@@ -327,6 +343,41 @@ async function bootMap() {
 function pushStations() {
   if (!state.map) return;
   setStations(state.map, stationPayload('a'), stationPayload('b'));
+}
+
+function setHint(text) {
+  if (el.hint) el.hint.textContent = text;
+}
+
+function stationName(key) {
+  return key === 'a' ? 'من' : 'مقابل';
+}
+
+/** هر سه مسیر نقطه گذاری (لمس نقشه، GPS، جستجو) از همین جا رد می شوند. */
+function placePoint(key, lat, lon, { from = 'tap', focus = false } = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+  state[key].lat = lat;
+  state[key].lon = lon;
+  pushStations();
+
+  const other = OTHER[key];
+  const otherHasPoint = hasPoint(state[other]);
+  const both = hasPoint(state.a) && hasPoint(state.b);
+
+  if (both) {
+    fitToStations(state.map, state.a, state.b).catch(() => {});
+    setHint('هر دو ایستگاه ثبت شد. مارکر را بکش تا نقطه را دقیق کنی.');
+  } else {
+    // وقتی نقطه دوم هنوز نیست، دوربین روی نقطه همین ایستگاه برود تا کاربر ببیندش.
+    if (focus) focusPoint(state.map, lat, lon, 10);
+    setHint(`نقطه ایستگاه ${stationName(key)} ثبت شد. حالا ایستگاه ${stationName(other)} را ثبت کن.`);
+  }
+
+  state.active = other;
+  setActivePicker(state.active);
+  updateDerived();
+  schedulePreview(from === 'tap' ? 120 : 60);
 }
 
 function setPoint(key, lat, lon) {
@@ -351,6 +402,165 @@ function setActivePicker(which) {
     btn.setAttribute('aria-pressed', String(on));
   });
 }
+
+// ---------------------------------------------------------------------------
+// موقعیت من
+// ---------------------------------------------------------------------------
+
+function wireLocation() {
+  const btn = $('btn-my-location');
+  if (!btn) return;
+
+  const support = locationSupport();
+  if (!support.telegram && !support.geolocation) {
+    btn.disabled = true;
+    btn.title = 'این دستگاه موقعیت مکانی نمی دهد';
+    return;
+  }
+
+  btn.addEventListener('click', async () => {
+    if (btn.classList.contains('is-busy')) return;
+    btn.classList.add('is-busy');
+    btn.setAttribute('aria-busy', 'true');
+
+    try {
+      const pos = await currentPosition({ timeoutMs: 12000 });
+      placePoint(state.active, pos.lat, pos.lon, { from: 'gps', focus: true });
+      if (pos.accuracy) {
+        setHint(`موقعیت ثبت شد، دقت حدود ${Math.round(pos.accuracy)} متر. مارکر را بکش تا دقیق تر شود.`);
+      }
+    } catch (error) {
+      const message = error instanceof LocationError ? error.message : 'خواندن موقعیت مکانی ممکن نشد.';
+      toast(message, 'error');
+      setHint('موقعیت خوانده نشد. از جستجوی مکان یا لمس نقشه استفاده کن.');
+    } finally {
+      btn.classList.remove('is-busy');
+      btn.setAttribute('aria-busy', 'false');
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// جستجوی مکان
+// ---------------------------------------------------------------------------
+
+function wireSearch() {
+  const sheet = $('search-sheet');
+  const input = $('place-search');
+  const results = $('search-results');
+  const openBtn = $('btn-open-search');
+  const closeBtn = $('btn-close-search');
+  const scrim = $('search-scrim');
+  if (!sheet || !input || !results) return;
+
+  let timer = null;
+  let controller = null;
+  let query = '';
+
+  function open() {
+    sheet.hidden = false;
+    requestAnimationFrame(() => sheet.classList.add('is-open'));
+    openBtn?.setAttribute('aria-expanded', 'true');
+    setTimeout(() => input.focus(), 80);
+  }
+
+  function close() {
+    sheet.classList.remove('is-open');
+    openBtn?.setAttribute('aria-expanded', 'false');
+    cancelPending();
+    controller?.abort();
+    controller = null;
+    input.value = '';
+    query = '';
+    results.textContent = '';
+    setTimeout(() => {
+      sheet.hidden = true;
+    }, 260);
+  }
+
+  function message(text, cls) {
+    results.textContent = '';
+    const li = document.createElement('li');
+    li.className = cls;
+    li.textContent = text;
+    results.appendChild(li);
+  }
+
+  function render(items) {
+    results.textContent = '';
+    if (!items.length) return message('مکانی با این نام پیدا نشد.', 'place__empty');
+
+    for (const item of items) {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'place';
+
+      const name = document.createElement('span');
+      name.className = 'place__name';
+      name.textContent = item.name;
+
+      const detail = document.createElement('span');
+      detail.className = 'place__detail';
+      detail.textContent = item.detail || '';
+
+      button.append(name, detail);
+      button.addEventListener('click', () => {
+        placePoint(state.active, item.lat, item.lon, { from: 'search', focus: true });
+        close();
+        toast(`«${item.name}» ثبت شد`);
+      });
+
+      li.appendChild(button);
+      results.appendChild(li);
+    }
+    return undefined;
+  }
+
+  async function run(nextQuery) {
+    query = nextQuery.trim();
+    if (query.length < 2) {
+      results.textContent = '';
+      return;
+    }
+
+    message('در حال جستجو...', 'place__empty');
+    controller?.abort();
+    controller = new AbortController();
+
+    try {
+      const items = await searchPlaces(query, { signal: controller.signal });
+      if (results.dataset.query !== query) return;
+      render(items);
+    } catch (error) {
+      if (error instanceof GeocodeError && error.code === 'ABORTED') return;
+      const text =
+        error instanceof GeocodeError && error.code === 'RATE_LIMITED'
+          ? 'کمی صبر کن و دوباره بنویس.'
+          : 'جستجو انجام نشد. اتصال اینترنت را بررسی کن.';
+      message(text, 'place__error');
+    }
+  }
+
+  input.addEventListener('input', () => {
+    results.dataset.query = input.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(() => run(input.value), 420);
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      clearTimeout(timer);
+      run(input.value);
+    }
+  });
+
+  openBtn?.addEventListener('click', open);
+  closeBtn?.addEventListener('click', close);
+  scrim?.addEventListener('click', close);
+}
+
 
 // ---------------------------------------------------------------------------
 // خروجی
@@ -401,13 +611,16 @@ function wireUI() {
     btn.addEventListener('click', () => {
       state.active = btn.dataset.station;
       setActivePicker(state.active);
-      if (el.hint) {
-        el.hint.textContent = `روی نقشه بزنید تا نقطه ایستگاه ${
-          state.active === 'a' ? 'من' : 'مقابل'
-        } ثبت شود.`;
-      }
+      updateDerived();
+      setHint(`روی نقشه بزن، «اینجام» را بزن یا مکان را جستجو کن تا نقطه ایستگاه ${stationName(state.active)} ثبت شود.`);
     });
   });
+
+  wireLocation();
+  wireSearch();
+
+  window.addEventListener('resize', () => resizeMap(state.map));
+  window.addEventListener('orientationchange', () => setTimeout(() => resizeMap(state.map), 250));
 
   const form = $('card-form');
   if (form) {

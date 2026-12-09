@@ -144,8 +144,8 @@ export function usePersianLabels(style) {
     layer.layout['text-field'] = [
       'coalesce',
       ['get', 'name:fa'],
-      ['get', 'name:en'],
-      ['get', 'name']
+      ['get', 'name'],
+      ['get', 'name:en']
     ];
   }
 

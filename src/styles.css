@@ -51,6 +51,8 @@
   --mono: 'Cascadia Mono', 'SF Mono', 'Roboto Mono', 'DejaVu Sans Mono', Consolas, monospace;
 
   --head: calc(60px + env(safe-area-inset-top, 0px));
+  --status-h: 62px; /* callsigns + distance strip */
+  --mapbar-h: 155px; /* station switch + readout + two actions + hint */
 }
 
 * {
@@ -256,93 +258,580 @@ body {
 }
 
 /* --------------------------------------------------------------------- map */
+/* The map is the primary surface. It gets whatever height is left after the
+   top bar, the status strip and the action bar below it, with a hard floor of
+   292px. The form starts under the fold and scrolls; it never squeezes the map. */
+
+.mapstage {
+  position: relative;
+  margin-top: 12px;
+}
 
 .mapwrap {
   position: relative;
-  margin-top: 12px;
+  /* fallback for webviews without dvh */
+  height: clamp(300px, 52vh, 600px);
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   overflow: hidden;
   background: var(--panel);
+  box-shadow: 0 22px 46px -32px #000;
+}
+
+@supports (height: 100dvh) {
+  .mapwrap {
+    /* 292px is the smallest floor that still keeps both action buttons above the
+       fold on a 568px-tall screen; normal phones get 330px or more */
+    height: clamp(292px, calc(100dvh - var(--head) - var(--status-h) - var(--mapbar-h) - 30px), 600px);
+  }
 }
 
 .map {
-  width: 100%;
-  height: clamp(230px, 40vh, 400px);
+  position: absolute;
+  inset: 0;
   outline: none;
   touch-action: manipulation;
+}
+
+/* some webviews compute the canvas container as static + 0 height: pin it */
+#map .maplibregl-canvas-container {
+  position: absolute;
+  inset: 0;
 }
 
 .map canvas {
   display: block;
 }
 
-.picker {
-  position: absolute;
-  top: 10px;
-  inset-inline-start: 10px;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: rgba(8, 12, 18, 0.78);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+.map__error {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 26px 20px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--ink-2);
 }
 
-.picker__btn {
+/* --- map credit: a quiet translucent strip in the bottom-left corner.
+   The wrapper never takes a tap; only the links inside it stay tappable.
+   MapLibre injects its own stylesheet after ours, hence the id + !important. */
+#map .maplibregl-ctrl-bottom-right {
+  right: auto;
+  left: 6px;
+  bottom: 6px;
+  z-index: 3;
+  max-width: 45%;
+  pointer-events: none;
+}
+
+#map .maplibregl-ctrl-attrib,
+#map .maplibregl-ctrl-attrib.maplibregl-compact,
+#map .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  margin: 0 !important;
+  padding: 2px 6px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  width: auto !important;
+  border-radius: 5px !important;
+  background: rgba(8, 12, 18, 0.55) !important;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  box-shadow: none !important;
+  font-family: var(--font);
+  font-size: 9.5px;
+  line-height: 14px;
+  color: var(--ink-3) !important;
+  direction: ltr;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#map .maplibregl-ctrl-attrib a {
+  color: var(--ink-2) !important;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: auto;
+}
+
+/* never the expanding "i" bubble: one fixed line, ellipsis at the end */
+#map .maplibregl-ctrl-attrib-button {
+  display: none !important;
+}
+
+#map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner,
+#map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner {
+  display: block !important;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* --- action bar under the map: station switch, live readout, two ways in */
+
+.mapbar {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.stations {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--field);
+}
+
+.station {
   appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 10px;
   border: 0;
   background: transparent;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 12px;
-  height: 32px;
-  padding: 0 11px;
-  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.18s, color 0.18s;
+  transition: background-color 0.18s, color 0.18s, box-shadow 0.18s;
 }
 
-.picker__btn.is-active {
-  background: var(--gold);
-  color: #0b1119;
-  font-weight: 700;
+.station + .station {
+  border-inline-start: 1px solid var(--line-soft);
 }
 
-.map__hint {
-  margin: 0;
-  padding: 7px 12px 9px;
-  font-size: 11.5px;
-  color: var(--ink-3);
-  border-top: 1px solid var(--line-soft);
-}
-
-/* map look picker: 2x2 on phones, one row when there is room */
-.looks {
-  margin-top: 12px;
-}
-
-.seg.seg--looks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-}
-
-.seg--looks .seg__btn {
-  height: 46px;
-  font-size: 12.5px;
+.station__role {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-@media (min-width: 480px) {
-  .seg.seg--looks {
-    grid-template-columns: repeat(4, 1fr);
+.station__dot {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.55;
+}
+
+.station.is-active {
+  background: rgba(226, 186, 106, 0.13);
+  color: var(--gold);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(226, 186, 106, 0.4);
+}
+
+.station.is-active .station__dot {
+  opacity: 1;
+}
+
+/* a low pulse marks the station the next tap arms */
+.station.is-active .station__dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  animation: arm 2.6s ease-out infinite;
+}
+
+@keyframes arm {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.72);
   }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+/* a station that already has a point reads as filled */
+.station.has-point .station__dot {
+  background: currentColor;
+  opacity: 1;
+}
+
+.mapbar__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 19px;
+  margin: 0;
+  overflow: hidden;
+}
+
+.mapbar__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mapbar__k {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.mapbar__v {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mapbar__v.is-empty {
+  color: var(--ink-3);
+}
+
+.mapbar__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.placebtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s, border-color 0.18s, transform 0.14s;
+}
+
+.placebtn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placebtn--primary {
+  border-color: rgba(226, 186, 106, 0.42);
+  background: rgba(226, 186, 106, 0.13);
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.placebtn:active {
+  transform: scale(0.985);
+}
+
+/* while the GPS fix is pending */
+.placebtn.is-busy {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.placebtn .ico {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.ico {
+  display: block;
+  flex: none;
+}
+
+.map__hint {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* --- place search: a floating sheet over the map, never over the station bar */
+
+.searchsheet {
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 80px);
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(13, 20, 29, 0.97);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 -18px 44px -22px #000, 0 0 0 1px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(14px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s 0.26s;
+}
+
+.searchsheet.is-open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.18s, transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s;
+}
+
+.searchsheet[hidden] {
+  display: none;
+}
+
+/* the scrim follows the sheet in the DOM so one class drives both */
+.searchsheet__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(6, 9, 13, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.2s, visibility 0s 0.2s;
+}
+
+.searchsheet.is-open ~ .searchsheet__scrim {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.2s, visibility 0s;
+}
+
+.searchsheet__grip {
+  width: 32px;
+  height: 3px;
+  margin: 0 auto 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  flex: none;
+}
+
+.searchsheet__head {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.searchsheet__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink-3);
+  transition: border-color 0.16s, box-shadow 0.16s, background-color 0.16s;
+}
+
+.searchsheet__field:focus-within {
+  border-color: var(--gold-deep);
+  background: var(--field-hi);
+  box-shadow: 0 0 0 3px rgba(226, 186, 106, 0.12);
+  color: var(--gold);
+}
+
+.searchsheet__field .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.searchsheet__input {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px; /* 16px keeps iOS from zooming on focus */
+  line-height: 1.4;
+}
+
+.searchsheet__input::placeholder {
+  color: #4d5766;
+}
+
+.searchsheet__input:focus {
+  outline: none;
+}
+
+.searchsheet__input::-webkit-search-cancel-button,
+.searchsheet__input::-webkit-search-decoration {
+  display: none;
+}
+
+.searchsheet__close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 0.16s, color 0.16s;
+}
+
+.searchsheet__close:active {
+  background: var(--field-hi);
+  color: var(--ink);
+}
+
+.searchresults {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.searchresults::-webkit-scrollbar {
+  width: 6px;
+}
+
+.searchresults::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.searchresults::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.searchresults > li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.place {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  min-height: 54px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.16s;
+}
+
+.place:hover,
+.place:focus-visible {
+  background: rgba(226, 186, 106, 0.08);
+}
+
+.place__name {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  unicode-bidi: plaintext;
+}
+
+.place__detail {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  unicode-bidi: plaintext;
+}
+
+.place__empty,
+.place__error {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--ink-3);
+  list-style: none;
+}
+
+.place__error {
+  color: #d98a76;
+}
+
+/* --- map look picker: one tight row of four chips on every screen */
+
+.looks {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.looks__label {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+
+.seg.seg--looks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.seg--looks .seg__btn {
+  height: 44px;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* -------------------------------------------------------------------- form */
@@ -820,16 +1309,16 @@ select:focus-visible {
   .tab {
     padding: 0 13px;
   }
+
+  .seg--looks .seg__btn {
+    font-size: 10.5px;
+  }
 }
 
 /* desktop: a little more air */
 @media (min-width: 720px) {
   .app {
     padding-inline: 20px;
-  }
-
-  .map {
-    height: clamp(320px, 46vh, 460px);
   }
 
   .status {
