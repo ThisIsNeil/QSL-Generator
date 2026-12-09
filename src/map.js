@@ -617,9 +617,17 @@ function markerElement(callsign) {
 function syncMarkers(map, st) {
   for (const key of ['a', 'b']) {
     const station = st[key];
-    if (!station) continue;
-
     const existing = st.markers[key];
+
+    // ایستگاه پاک شد (مثلا بازنشانی کارت)؛ مارکر قدیمی نباید روی نقشه بماند.
+    if (!station) {
+      if (existing) {
+        existing.remove();
+        st.markers[key] = null;
+      }
+      continue;
+    }
+
     if (existing) {
       existing.setLngLat([station.lon, station.lat]);
       const call = existing.getElement().querySelector('.qsl-map-marker__call');

@@ -1360,3 +1360,25 @@ select:focus-visible {
   height: 20px;
   accent-color: var(--qsl-accent, #e2ba6a);
 }
+
+/* پاک کردن داده ذخیره شده: لینک آرام در پایین فرم، نه دکمه اصلی. */
+.formfoot {
+  margin: 4px 0 20px;
+  text-align: center;
+}
+.linkbtn {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted, #a49a89);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.linkbtn:hover,
+.linkbtn:focus-visible {
+  color: var(--qsl-accent, #e2ba6a);
+}

@@ -407,6 +407,69 @@ async function restoreCard() {
   return true;
 }
 
+/** پرسش تایید؛ داخل تلگرام نسخه بومی، بیرون از آن confirm مرورگر. */
+function askConfirm(text) {
+  const wa = window.Telegram?.WebApp;
+  if (typeof wa?.showConfirm === 'function') {
+    return new Promise((resolve) => {
+      try {
+        wa.showConfirm(text, (ok) => resolve(Boolean(ok)));
+      } catch {
+        resolve(window.confirm(text));
+      }
+    });
+  }
+  return Promise.resolve(window.confirm(text));
+}
+
+/** پاک کردن ذخیره و برگشت کل کارت به حالت اول؛ وگرنه اولین تغییر دوباره ذخیره می کند. */
+async function resetCard() {
+  clearState();
+  if (saveTimer) clearTimeout(saveTimer);
+
+  state.title = '';
+  state.a = emptyStation();
+  state.b = emptyStation();
+  state.active = 'a';
+  state.qso = {
+    ...nowUtcParts(),
+    band: '',
+    mode: '',
+    network: 'شریان',
+    channel: '1',
+    rstSent: '59',
+    rstReceived: '59',
+  };
+  state.template = 'digital-16x9';
+  state.theme = 'night-gold';
+  state.lookId = defaultLookId();
+  state.lookPinned = false;
+  state.themePinned = false;
+  state.showStreetNames = true;
+
+  try {
+    await applyLook(state.map, state.lookId);
+  } catch (error) {
+    console.error(error);
+  }
+  setStreetNames(state.map, true);
+  setPressed(lookButtons(), 'look', state.lookId);
+  setPressed(themeButtons(), 'theme', state.theme);
+  setPressed(tplButtons(), 'template', state.template);
+  if (el.previewFrame) el.previewFrame.dataset.template = state.template;
+
+  const streetToggle = $('opt-street-names');
+  if (streetToggle) streetToggle.checked = true;
+
+  fillInitialForm();
+  pushStations();
+  updateDerived();
+  setActivePicker('a');
+  setHint('ایستگاه «من» را ثبت کن: روی نقشه بزن، یا از جستجو و موقعیت من استفاده کن.');
+  previewMapCache = { key: '', url: '' };
+  schedulePreview(80);
+}
+
 // ---------------------------------------------------------------------------
 // پیش نمایش
 // ---------------------------------------------------------------------------
@@ -502,7 +565,17 @@ async function drawCard(template, pixelRatio) {
 }
 
 async function renderPreview() {
-  if (!state.map || !bothStationsReady() || previewBusy) return;
+  if (!state.map) return;
+
+  // با نبود یک ایستگاه (مثلا بعد از بازنشانی) کارت قبلی نباید روی صفحه بماند.
+  if (!bothStationsReady()) {
+    if (el.preview) el.preview.hidden = true;
+    el.previewFrame?.classList.remove('has-card');
+    if (el.previewEmpty) el.previewEmpty.hidden = false;
+    return;
+  }
+
+  if (previewBusy) return;
 
   previewBusy = true;
   const token = ++previewToken;
@@ -908,9 +981,11 @@ function wireUI() {
 
   const resetBtn = $('btn-reset');
   if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
-      clearState();
-      toast('داده ذخیره شده پاک شد');
+    resetBtn.addEventListener('click', async () => {
+      const ok = await askConfirm('همه اطلاعات کارت پاک شود و از نو شروع کنیم؟');
+      if (!ok) return;
+      await resetCard();
+      toast('اطلاعات پاک شد');
     });
   }
 
