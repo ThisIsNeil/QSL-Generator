@@ -479,6 +479,7 @@ let previewToken = 0;
 let previewTimer = null;
 let lastPreviewUrl = null;
 let previewBusy = false;
+let previewQueued = false;
 
 function schedulePreview(delay = 380) {
   clearTimeout(previewTimer);
@@ -581,27 +582,37 @@ async function renderPreview() {
     return;
   }
 
-  if (previewBusy) return;
+  // درخواستی که وسط یک رندر می رسد باید بعد از آن تکرار شود. قبلا همین جا
+  // بی صدا دور ریخته می شد و اگر کاربر چک باکس نام معابر را وسط رندر عوض
+  // می کرد، کارت با حالت قبلی روی صفحه می ماند.
+  if (previewBusy) {
+    previewQueued = true;
+    return;
+  }
 
   previewBusy = true;
-  const token = ++previewToken;
 
   try {
-    if (!state.fontCss) state.fontCss = await loadFontFaceCss();
+    do {
+      previewQueued = false;
+      const token = ++previewToken;
 
-    // پیش نمایش با کیفیت ۱ کافی است؛ خروجی نهایی ۲ است.
-    const { blob } = await drawCard(state.template, 1);
-    if (token !== previewToken) return;
+      if (!state.fontCss) state.fontCss = await loadFontFaceCss();
 
-    const url = URL.createObjectURL(blob);
-    if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
-    lastPreviewUrl = url;
+      // پیش نمایش با کیفیت ۱ کافی است؛ خروجی نهایی ۲ است.
+      const { blob } = await drawCard(state.template, 1);
+      if (token !== previewToken) continue;
 
-    el.preview.src = url;
-    el.preview.hidden = false;
-    el.previewFrame?.classList.add('has-card');
-    if (el.previewEmpty) el.previewEmpty.hidden = true;
-    if (el.previewFrame) el.previewFrame.dataset.template = state.template;
+      const url = URL.createObjectURL(blob);
+      if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+      lastPreviewUrl = url;
+
+      el.preview.src = url;
+      el.preview.hidden = false;
+      el.previewFrame?.classList.add('has-card');
+      if (el.previewEmpty) el.previewEmpty.hidden = true;
+      if (el.previewFrame) el.previewFrame.dataset.template = state.template;
+    } while (previewQueued);
   } finally {
     previewBusy = false;
   }
@@ -940,6 +951,9 @@ async function selectLook(lookId, { pin = false, silent = false } = {}) {
         toast('استایل نقشه عوض نشد', 'error');
       }
     }
+    // استایل تازه visibility نام معابر را به حالت پایه برمی گرداند؛ حالت
+    // چک باکس باید بعد از هر تعویض look دوباره حاکم شود.
+    setStreetNames(state.map, state.showStreetNames);
   }
   setPressed(lookButtons(), 'look', lookId);
 

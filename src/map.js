@@ -941,6 +941,52 @@ function normalisePixelRatio(pixelRatio, longestSide) {
 
 const snapshotSlots = new Map();
 
+/**
+ * کف زوم نام معابر روی نقشه snapshot.
+ *
+ * استایل liberty و positron نام معابر را از زوم ۱۵ و ۱۵.۵ نشان می دهند، اما
+ * کارت یک جفت شهری را حدود زوم ۱۳.۵ تا ۱۴.۵ رندر می کند (و برای جفت
+ * بین شهری نزدیک زوم ۱۲). نتیجه این بود که با چک باکس روشن هم روی کارت
+ * هیچ نام معبری نمی آمد. استایل dark کف زوم ندارد و نام آزادراه ها را تا
+ * زوم کشور هم می نوشت. پس روی snapshot همه لایه های نام معابر یک کف واحد
+ * می گیرند: کارت شهری نام معبر دارد، کارت کشوری شلوغ نمی شود. نقشه زنده
+ * دست نمی خورد.
+ */
+const SNAPSHOT_STREET_MIN_ZOOM = 11.5;
+
+/**
+ * حالت نام معابر را روی نقشه snapshot اعمال می کند.
+ *
+ * نقشه snapshot یک بار ساخته و برای همه کارت ها دوباره استفاده می شود، پس
+ * visibility ای که setStreetNames در st.styleJson می نویسد هرگز به آن نمی
+ * رسید؛ عکس کارت با روشن یا خاموش بودن چک باکس یکی بود. visibility و کف
+ * زوم هر بار از استایل ذخیره شده خوانده و روی همان نقشه گذاشته می شود.
+ */
+function syncStreetNameLayers(map, st) {
+  const layers = st && st.styleJson && st.styleJson.layers;
+  if (!Array.isArray(layers)) return;
+
+  for (const layer of layers) {
+    if (layer['source-layer'] !== 'transportation_name') continue;
+    const current = map.getLayer(layer.id);
+    if (!current) continue;
+
+    const visible = !layer.layout || layer.layout.visibility !== 'none';
+    const maxzoom = typeof layer.maxzoom === 'number' ? layer.maxzoom : 24;
+
+    try {
+      map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
+      // مقایسه با minzoom فعلی از setLayerZoomRange تکراری در هر عکس
+      // جلوگیری می کند.
+      if (current.minzoom !== SNAPSHOT_STREET_MIN_ZOOM) {
+        map.setLayerZoomRange(layer.id, SNAPSHOT_STREET_MIN_ZOOM, maxzoom);
+      }
+    } catch {
+      /* لایه در حال بازسازی است */
+    }
+  }
+}
+
 function destroySlot(ratio) {
   const slot = snapshotSlots.get(ratio);
   if (!slot) return;
@@ -1109,6 +1155,7 @@ export async function snapshotMap(map, { width, height, bounds, pixelRatio } = {
     }
 
     // بعد از jumpTo تا لایه ها با ترنسفورم نهایی چیده شوند.
+    syncStreetNameLayers(temp, st);
     syncStationLayers(temp, tempState, { labels: true });
 
     const idle = await waitForEvent(temp, 'idle', 6000);
