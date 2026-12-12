@@ -69,17 +69,25 @@ const FORMATS = {
 
 /* ------------------------------------------------------------------ helpers */
 
+// A user key must never resolve an inherited property ('__proto__',
+// 'constructor', ...); fall back to the default entry in that case.
+const own = (dict, key, fallback) => (Object.hasOwn(dict, key) ? dict[key] : fallback);
+
 const r = (n) => Math.round(n * 100) / 100;
 
+// INTEGRATION.md: never emit U+200C. All user-supplied text goes through these
+// helpers before it is written into an SVG text node or attribute.
+const stripZwnj = (s) => String(s == null ? '' : s).replace(/\u200C/g, '');
+
 const esc = (s) =>
-  String(s == null ? '' : s)
+  stripZwnj(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
 const fa = (s) =>
-  String(s == null ? '' : s)
+  stripZwnj(s)
     .replace(/[0-9]/g, (d) => FA_DIGITS[+d])
     .replace(/\./g, '٫')
     .replace(/,/g, '٬');
@@ -124,6 +132,15 @@ function clipText(str, maxW, size, mono) {
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
+// Number(null) === 0 and Number('') === 0: an empty coordinate is "no point",
+// not a marker at (0,0). Everything else that cannot be read as a finite
+// number stays NaN so the existing isNum() guards drop the marker.
+function numOrNaN(v) {
+  if (v == null || (typeof v === 'string' && v.trim() === '')) return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 // Keep a longitude continuous with a reference longitude (antimeridian safe).
 function unwrapLon(lon, ref) {
   let l = lon;
@@ -139,8 +156,8 @@ function normStation(s) {
     name: String(s.name || '').trim(),
     qth: String(s.qth || '').trim(),
     grid: String(s.grid || '').trim().toUpperCase(),
-    lat: Number(s.lat),
-    lon: Number(s.lon)
+    lat: numOrNaN(s.lat),
+    lon: numOrNaN(s.lon)
   };
 }
 
@@ -219,7 +236,7 @@ function boundsFor(a, b, aspect, pad, bias, arc) {
  * and render the image at width x height (or any multiple of it).
  */
 export function mapFit(card, template) {
-  const fmt = FORMATS[template] || FORMATS['digital-16x9'];
+  const fmt = own(FORMATS, template, FORMATS['digital-16x9']);
   const { w, h } = fmt.panel;
   const aspect = w / h;
   return {
@@ -285,7 +302,7 @@ function greatCircle(a, b, n) {
 /* ------------------------------------------------------------------- themes */
 
 function resolveTheme(id, isPrint) {
-  const base = THEMES[id] || THEMES['night-gold'];
+  const base = own(THEMES, id, THEMES['night-gold']);
   if (!isPrint) return base;
   return { ...base, ...PRINT_BASE, ...(base.print || {}) };
 }
@@ -604,9 +621,9 @@ function mapPanel(o) {
 /* -------------------------------------------------------------------- build */
 
 export function buildCardSvg(card = {}, opts = {}) {
-  const fmt = FORMATS[card.template] || FORMATS['digital-16x9'];
+  const fmt = own(FORMATS, card.template, FORMATS['digital-16x9']);
   const isPrint = fmt.key === 'print-a6';
-  const themeId = THEMES[card.theme] ? card.theme : 'night-gold';
+  const themeId = Object.hasOwn(THEMES, card.theme) ? card.theme : 'night-gold';
   const tk = resolveTheme(themeId, isPrint);
   const type = fmt.type;
 
@@ -629,8 +646,8 @@ export function buildCardSvg(card = {}, opts = {}) {
     : null;
 
   const title = clipText(String(card.title || DEFAULT_TITLE).trim() || DEFAULT_TITLE, fmt.key === 'print-a6' ? 1550 : 700, type.title, false);
-  const band = String(qso.band || '').trim();
-  const mode = String(qso.mode || '').trim().toUpperCase();
+  const band = fa(String(qso.band || '').trim());
+  const mode = fa(String(qso.mode || '').trim().toUpperCase());
   const date = fa(String(qso.dateUTC || '').replace(/-/g, '/'));
   const time = fa(String(qso.timeUTC || ''));
   const rstSent = fa(String(qso.rstSent || '').trim() || '—');

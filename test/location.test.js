@@ -134,3 +134,58 @@ test('currentPosition: a silent Telegram manager settles by timeout', async () =
   const elapsed = Date.now() - started;
   assert.ok(elapsed < 2000, `expected a prompt timeout, waited ${elapsed}ms`);
 });
+
+test('currentPosition: silent sources settle near the timeout, not timeout + 2 grace', async () => {
+  let geoOptions = null;
+  stubTelegram({
+    init() {
+      // Never calls back: an old client or a refused permission screen.
+    },
+    getLocation() {},
+  });
+  stubGeolocation({
+    getCurrentPosition(_success, _error, options) {
+      geoOptions = options;
+      // Never calls back either.
+    },
+  });
+
+  const timeoutMs = 150;
+  const started = Date.now();
+  await assert.rejects(currentPosition({ timeoutMs }), (err) => {
+    assert.ok(err instanceof LocationError);
+    assert.equal(err.code, 'TIMEOUT');
+    return true;
+  });
+  const elapsed = Date.now() - started;
+
+  // Budget + one small grace, not the old ~budget + 800 + 800 path.
+  assert.ok(
+    elapsed < timeoutMs + 800 + 150,
+    `expected prompt settlement, waited ${elapsed}ms`,
+  );
+  // The geolocation attempt must track the real remaining budget, not be
+  // floored to the whole 800ms grace window.
+  assert.ok(geoOptions, 'geolocation should be attempted after Telegram times out');
+  assert.ok(
+    geoOptions.timeout <= timeoutMs,
+    `geo timeout should stay within the budget, got ${geoOptions.timeout}ms`,
+  );
+});
+
+test('currentPosition: a silent geolocation alone honours a small timeout', async () => {
+  stubGeolocation({
+    getCurrentPosition() {
+      // No callback: only our hard timeout can settle this.
+    },
+  });
+
+  const timeoutMs = 150;
+  const started = Date.now();
+  await assert.rejects(currentPosition({ timeoutMs }), (err) => {
+    assert.equal(err.code, 'TIMEOUT');
+    return true;
+  });
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < timeoutMs + 400, `expected ~${timeoutMs}ms, waited ${elapsed}ms`);
+});

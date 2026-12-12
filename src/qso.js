@@ -5,7 +5,7 @@
  * Plain ES module: no dependencies, runs in the browser and in Node.
  */
 
-const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹'; // U+06F0–U+06F9
 
 /** Phone (voice) modes: RST is two digits, read + signal. */
 const PHONE_MODES = new Set(['SSB', 'USB', 'LSB', 'AM', 'FM', 'PHONE', 'VOICE']);
@@ -30,8 +30,16 @@ const GRID6 = /^[A-R]{2}[0-9]{2}[A-X]{2}$/;
 const RST_TWO = /^[1-5][1-9]$/;
 const RST_THREE = /^[1-5][1-9][1-9]$/;
 
+/**
+ * Map Persian (U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits to
+ * ASCII. ICU's fa-IR output uses one or the other depending on the build, so
+ * both must be understood before any digit validation or width padding.
+ */
 function persianToAscii(s) {
-  return String(s).replace(/[۰-۹]/g, (ch) => String(PERSIAN_DIGITS.indexOf(ch)));
+  return String(s).replace(/[۰-۹٠-٩]/g, (ch) => {
+    const code = ch.codePointAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
 }
 
 /** Digits only, left-padded to width (truncating from the left beyond width). */
@@ -86,7 +94,7 @@ export function normalizeGrid(s) {
  */
 export function isValidRst(mode, rst) {
   if (typeof rst !== 'string') return false;
-  const value = rst.trim();
+  const value = persianToAscii(rst.trim());
   if (!value) return false;
 
   switch (modeKind(mode)) {
@@ -102,11 +110,11 @@ export function isValidRst(mode, rst) {
 /**
  * Parse a valid RST report into its parts.
  * Returns { r, s, t?, canonical } or null when invalid for the mode.
- * `canonical` is the trimmed digit string actually entered.
+ * `canonical` is the ASCII-digit form of the trimmed report entered.
  */
 export function parseRst(mode, rst) {
   if (!isValidRst(mode, rst)) return null;
-  const value = rst.trim();
+  const value = persianToAscii(rst.trim());
   const report = {
     r: Number(value[0]),
     s: Number(value[1]),
@@ -136,6 +144,27 @@ function pad2(n) {
   return String(Math.trunc(n)).padStart(2, '0');
 }
 
+function isLeapYear(year) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/** Calendar validation so impossible dates never roll over or pass through. */
+function isValidUtcParts(year, month, day, hour, minute) {
+  if (month < 1 || month > 12) return false;
+  const daysInMonth = [
+    31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30,
+    31, 31, 30, 31, 30, 31,
+  ];
+  return (
+    day >= 1 &&
+    day <= daysInMonth[month - 1] &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59
+  );
+}
+
 /** Band names in the order the UI should present them. */
 export function bands() {
   return ['160m', '80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', '70cm'];
@@ -148,20 +177,26 @@ export function modes() {
 
 let timeFormatter;
 let dateFormatter;
-let formattersReady = false;
+let formatterCtor;
 
 function ensureFormatters() {
-  if (formattersReady) return;
-  formattersReady = true;
-  if (typeof Intl === 'undefined' || typeof Intl.DateTimeFormat !== 'function') return;
+  const ctor =
+    typeof Intl === 'undefined' || typeof Intl.DateTimeFormat !== 'function'
+      ? undefined
+      : Intl.DateTimeFormat;
+  if (formatterCtor === ctor) return;
+  formatterCtor = ctor;
+  timeFormatter = undefined;
+  dateFormatter = undefined;
+  if (!ctor) return;
   try {
-    timeFormatter = new Intl.DateTimeFormat('fa-IR', {
+    timeFormatter = new ctor('fa-IR', {
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
       timeZone: 'UTC',
     });
-    dateFormatter = new Intl.DateTimeFormat('fa-IR', {
+    dateFormatter = new ctor('fa-IR', {
       calendar: 'persian',
       year: 'numeric',
       month: '2-digit',
@@ -196,7 +231,15 @@ export function formatUtcForCard(qso) {
   const dateUTC = qso && typeof qso.dateUTC === 'string' ? qso.dateUTC.trim() : '';
   const timeUTC = qso && typeof qso.timeUTC === 'string' ? qso.timeUTC.trim() : '';
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateUTC) || !/^\d{2}:\d{2}$/.test(timeUTC)) {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateUTC);
+  const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeUTC);
+  if (!dateMatch || !timeMatch) {
+    return { time: '', date: '' };
+  }
+
+  const [year, month, day] = dateMatch.slice(1).map(Number);
+  const [hour, minute] = timeMatch.slice(1).map(Number);
+  if (!isValidUtcParts(year, month, day, hour, minute)) {
     return { time: '', date: '' };
   }
 

@@ -14,8 +14,6 @@
  * اضافه می شوند — هم در applyLook و هم در setStations.
  */
 
-import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
-
 import {
   LOOKS,
   DEFAULT_LOOK_ID,
@@ -57,6 +55,9 @@ const SNAPSHOT_MAX_CANVAS_SIDE = 4096;
 
 const LABEL_FONT = ['Noto Sans Regular'];
 
+/** قطر نقطه مارکر زنده؛ نیم آن افست مارکر را روی جغرافیا نگه می دارد. */
+const MARKER_DOT_SIZE = 11;
+
 /** نوع خطای قابل تشخیص برای لایه UI. */
 export class MapUnavailableError extends Error {
   constructor(message, cause) {
@@ -65,6 +66,41 @@ export class MapUnavailableError extends Error {
     this.code = MAP_UNAVAILABLE;
     if (cause) this.cause = cause;
   }
+}
+
+/**
+ * کتابخانه MapLibre تنها وقتی بارگذاری می شود که واقعاً نقشه لازم باشد.
+ * ایمپورت استاتیک قبلی باعث می شد اگر CDN بسته باشد، کل app.js (و بقیه کارت)
+ * حتی قبل از اجرا نشود. با ایمپورت پویا، ثابت ها و LOOKS بدون کتابخانه هم
+ * در دسترس اند و خطا قابل تشخیص است.
+ */
+const MAPLIBRE_ESM_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.mjs`;
+let maplibregl = null;
+let libPromise = null;
+
+async function ensureLib() {
+  if (maplibregl) return maplibregl;
+  if (!libPromise) {
+    libPromise = import(MAPLIBRE_ESM_URL)
+      .then((module) => {
+        // بیلد ESM پکیج default export ندارد؛ namespace همان چیزی است که
+        // قبلاً با import * می گرفتیم.
+        maplibregl =
+          module && !module.Map && module.default && module.default.Map
+            ? module.default
+            : module;
+        return maplibregl;
+      })
+      .catch((cause) => {
+        // شکست شبکه موقتی است؛ تلاش بعدی createMap دوباره ایمپورت کند.
+        libPromise = null;
+        throw new MapUnavailableError(
+          'کتابخانه نقشه بارگذاری نشد. اتصال شبکه را بررسی کنید و دوباره تلاش کنید.',
+          cause
+        );
+      });
+  }
+  return libPromise;
 }
 
 /** وضعیت داخلی هر نقشه؛ بیرون از ماپ نگه داشته می شود تا API تمیز بماند. */
@@ -78,7 +114,15 @@ function probeWebGL() {
   // MapLibre 6 فقط webgl2 می خواهد؛ همان را می سنجیم.
   try {
     const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2'));
+    const gl = canvas.getContext('webgl2');
+    const usable = Boolean(gl);
+    if (gl && typeof gl.getExtension === 'function') {
+      // هر probe یک کانتکست WebGL می گیرد؛ بدون آزادسازی، تلاش های مکرر
+      // createMap در مرورگرهای محدودکننده تعداد کانتکست را تمام می کند.
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose && typeof lose.loseContext === 'function') lose.loseContext();
+    }
+    return usable;
   } catch {
     return false;
   }
@@ -88,7 +132,7 @@ function assertWebGLUsable() {
   // maplibregl.supported() تا نسخه 4 وجود داشت و در 5 حذف شد؛ اگر بود از آن
   // استفاده می کنیم، وگرنه خودمان کانتکست webgl2 را امتحان می کنیم.
   let usable;
-  if (typeof maplibregl.supported === 'function') {
+  if (maplibregl && typeof maplibregl.supported === 'function') {
     try {
       usable = maplibregl.supported();
     } catch {
@@ -136,7 +180,7 @@ async function fetchStyleJson(url) {
   }
 }
 
-/** آیا DEM terrarium جواب می دهد؟ یک بار پرسیده و کش می شود. */
+/** آیا DEM terrarium جواب می دهد؟ موفقیت کش می شود، شکست موقتی نه. */
 let demProbe = null;
 
 function demAvailable() {
@@ -146,7 +190,7 @@ function demAvailable() {
       typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
 
-    demProbe = fetch(DEM_PROBE_TILE, {
+    const probe = fetch(DEM_PROBE_TILE, {
       mode: 'cors',
       signal: controller ? controller.signal : undefined
     })
@@ -165,7 +209,15 @@ function demAvailable() {
       .catch(() => false)
       .finally(() => {
         if (timer !== null) clearTimeout(timer);
+      })
+      .then((ok) => {
+        // قطع شدن / تایم اوت / خطای موقتی نباید برای همیشه relief را بدون DEM
+        // نگه دارد؛ فقط نتیجه موفقیت کش می شود و تلاش بعدی دوباره probe می کند.
+        if (!ok && demProbe === probe) demProbe = null;
+        return ok;
       });
+
+    demProbe = probe;
   }
   return demProbe;
 }
@@ -226,8 +278,9 @@ const MARKER_CSS = `
   direction: ltr;
 }
 .qsl-map-marker__dot {
-  width: 11px;
-  height: 11px;
+  flex: 0 0 auto;
+  width: ${MARKER_DOT_SIZE}px;
+  height: ${MARKER_DOT_SIZE}px;
   border-radius: 50%;
   background: var(--qsl-accent, #e2ba6a);
   box-shadow: 0 0 0 2px var(--qsl-halo, #0b0f14), 0 0 10px var(--qsl-accent, #e2ba6a);
@@ -608,7 +661,9 @@ function markerElement(callsign) {
   call.className = 'qsl-map-marker__call';
   call.textContent = callsign || '';
 
-  element.append(dot, call);
+  // مثل کارت (src/card/template.js): برچسب بالای نقطه و نقطه دقیقاً روی
+  // مختصات. ترتیب DOM در ستون flex تعیین می کند کدام بالاست.
+  element.append(call, dot);
   element.setAttribute('role', 'img');
   element.setAttribute('aria-label', callsign || 'station');
   return element;
@@ -637,7 +692,11 @@ function syncMarkers(map, st) {
 
     const marker = new maplibregl.Marker({
       element: markerElement(station.callsign),
-      anchor: 'center',
+      // anchor=bottom یعنی لبه پایین المان (پایین نقطه آخر) روی نقطه است؛
+      // نیم قطر نقطه را پایین می آوریم تا مرکز نقطه دقیقاً روی مختصات بنشیند
+      // و برچسب بالای آن بماند.
+      anchor: 'bottom',
+      offset: [0, MARKER_DOT_SIZE / 2],
       draggable: true
     })
       .setLngLat([station.lon, station.lat])
@@ -667,6 +726,9 @@ function syncMarkers(map, st) {
 export async function createMap({ container, lookId, center, zoom } = {}) {
   if (!container) throw new TypeError('createMap: container is required');
 
+  // قبل از هر استفاده از maplibregl (supported، Map، Marker، ...) کتابخانه
+  // بارگذاری شود؛ شکست آن MapUnavailableError با code === MAP_UNAVAILABLE است.
+  await ensureLib();
   assertWebGLUsable();
   ensureVisualCss();
 
@@ -787,25 +849,25 @@ export async function fitToStations(map, a, b) {
   fitPath(map, greatCirclePath(pointA, pointB, 64));
 }
 
-function fitPath(map, path) {
-  // عبور از خط تاریخ: طول جغرافیایی نقاط شرقی را ۳۶۰ درجه جابه جا می کنیم
-  // تا کادر محدود کننده کوچک بماند.
-  let points = path;
+function longitudeSpan(points) {
   let minLon = Infinity;
   let maxLon = -Infinity;
-  for (const [lon] of path) {
+  for (const [lon] of points) {
     if (lon < minLon) minLon = lon;
     if (lon > maxLon) maxLon = lon;
   }
+  return maxLon - minLon;
+}
 
-  if (maxLon - minLon > 180) {
-    points = path.map(([lon, lat]) => [lon > 0 ? lon - 360 : lon, lat]);
-    minLon = Infinity;
-    maxLon = -Infinity;
-    for (const [lon] of points) {
-      if (lon < minLon) minLon = lon;
-      if (lon > maxLon) maxLon = lon;
-    }
+function fitPath(map, path) {
+  // عبور از خط تاریخ: جابه جایی طول های مثبت (lon-360) گاهی کادر را کوچک
+  // می کند، ولی در مسیر قطبی می تواند همان کادر را به نیمکره اشتباه ببرد.
+  // هر دو حالت را می سنجیم و فقط وقتی جابه جایی واقعاً مفید است آن را می گیریم.
+  let points = path;
+  const originalSpan = longitudeSpan(path);
+  if (originalSpan > 180) {
+    const shifted = path.map(([lon, lat]) => [lon > 0 ? lon - 360 : lon, lat]);
+    if (longitudeSpan(shifted) < originalSpan) points = shifted;
   }
 
   const bounds = new maplibregl.LngLatBounds();
@@ -941,6 +1003,11 @@ function normalisePixelRatio(pixelRatio, longestSide) {
 
 const snapshotSlots = new Map();
 
+// اسلات ها فقط با pixelRatio کلید می خورند: دو عکس همزمان (مثلاً پیش نمایش
+// و ذخیره) همان نقشه را جابه جا می کنند و camera/setStyle/toDataURL شان
+// درهم می رود. تمام عملیات عکس پشت یک زنجیره promise می رود.
+let snapshotQueue = Promise.resolve();
+
 /**
  * کف زوم نام معابر روی نقشه snapshot.
  *
@@ -1053,7 +1120,10 @@ function createSnapshotSlot(ratio, size, st) {
   };
   state.set(temp, tempState);
 
-  const slot = { host, temp, tempState, width: size.width, height: size.height, ratio };
+  const slot = { host, temp, tempState, width: size.width, height: size.height, ratio, busy: false };
+  // گرم کردن و عکس گرفتن هر دو باید منتظر همان بارگذاری استایل بمانند؛
+  // گرم کننده ممکن است اسلات را قبل از آماده شدن در کش گذاشته باشد.
+  slot.ready = waitForStyle(temp, 20000);
   snapshotSlots.set(ratio, slot);
   return slot;
 }
@@ -1071,9 +1141,15 @@ export async function warmSnapshot(map, { width = 960, height = 768, pixelRatio 
 
   try {
     const slot = createSnapshotSlot(ratio, size, st);
-    await waitForStyle(slot.temp, 20000);
+    const ready = await slot.ready;
+    // تایم اوت یعنی نقشه معیوب است؛ کش نگه داشتن آن، اولین عکس را خراب
+    // می کند. اسلات را می بندیم تا درخواست بعدی از صفر بسازد.
+    // اگر عکسی در حال استفاده از اسلات است، گرم کننده نباید آن را ببندد.
+    if (ready === 'timeout' && snapshotSlots.get(ratio) === slot && !slot.busy) {
+      destroySlot(ratio);
+    }
   } catch {
-    destroySlot(ratio);
+    if (snapshotSlots.get(ratio) === slot && !slot.busy) destroySlot(ratio);
   }
 }
 
@@ -1093,7 +1169,7 @@ export async function warmSnapshot(map, { width = 960, height = 768, pixelRatio 
  * دقیقا با همان کادر و بدون پدینگ رندر می شود تا مارکرهای SVG روی جغرافیای
  * درست بنشینند؛ ناسازگاری نسبت تصویر فقط warn می شود، پدینگ نمی شود.
  */
-export async function snapshotMap(map, { width, height, bounds, pixelRatio } = {}) {
+async function snapshotMapInternal(map, { width, height, bounds, pixelRatio } = {}) {
   const st = state.get(map);
   if (!st) throw new TypeError('snapshotMap: map was not created by createMap()');
   if (typeof document === 'undefined') {
@@ -1108,15 +1184,28 @@ export async function snapshotMap(map, { width, height, bounds, pixelRatio } = {
   ensureVisualCss();
 
   let slot = snapshotSlots.get(ratio);
+  if (slot) slot.busy = true;
 
   try {
     if (!slot) {
       slot = createSnapshotSlot(ratio, size, st);
-      const ready = await waitForStyle(slot.temp, 20000);
+      slot.busy = true;
+      const ready = await slot.ready;
       if (ready === 'timeout') {
         throw new Error('snapshotMap: style did not load in time');
       }
     } else {
+      // ممکن است اسلات توسط warmSnapshot در کش گذاشته شده و هنوز استایل
+      // آن بار نشده باشد؛ قبل از جابه جای دوربین صبر می کنیم.
+      const ready = await slot.ready;
+      if (ready === 'timeout') {
+        destroySlot(ratio);
+        slot = createSnapshotSlot(ratio, size, st);
+        const fresh = await slot.ready;
+        if (fresh === 'timeout') {
+          throw new Error('snapshotMap: style did not load in time');
+        }
+      }
       if (slot.width !== size.width || slot.height !== size.height) {
         slot.width = size.width;
         slot.height = size.height;
@@ -1179,7 +1268,21 @@ export async function snapshotMap(map, { width, height, bounds, pixelRatio } = {
     // نقشه معیوب را دور می ریزیم تا درخواست بعدی از صفر بسازد.
     destroySlot(ratio);
     throw error;
+  } finally {
+    if (slot) slot.busy = false;
   }
+}
+
+/**
+ * امضای صادراتی همان است؛ تنها تمام عملیات پشت یک صف سریال می رود.
+ */
+export function snapshotMap(map, { width, height, bounds, pixelRatio } = {}) {
+  const run = () =>
+    snapshotMapInternal(map, { width, height, bounds, pixelRatio });
+  // حتی اگر یک عکس خطا دهد، صف نباید گیر کند: خطای بعدی هم همان run را اجرا
+  // می کند و فراخوان بعدی promise تازه ای می گیرد.
+  snapshotQueue = snapshotQueue.then(run, run);
+  return snapshotQueue;
 }
 
 // ---------------------------------------------------------------------------
@@ -1212,11 +1315,25 @@ export function destroyMap(map) {
   }
 }
 
+const HTML_ENTITIES = {
+  amp: '&', copy: '©', nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'",
+};
+
 function plainText(html) {
   return String(html)
     .replace(/<[^>]*>/g, '')
-    .replace(/&copy;|&#169;|&#xa9;/gi, '©')
-    .replace(/&amp;/g, '&')
+    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, code) => {
+      if (code[0] !== '#') {
+        return Object.hasOwn(HTML_ENTITIES, code.toLowerCase())
+          ? HTML_ENTITIES[code.toLowerCase()]
+          : whole;
+      }
+      const hex = code[1]?.toLowerCase() === 'x';
+      const value = parseInt(hex ? code.slice(2) : code.slice(1), hex ? 16 : 10);
+      return Number.isFinite(value) && value > 0 && value <= 0x10ffff
+        ? String.fromCodePoint(value)
+        : '';
+    })
     .replace(/\s+/g, ' ')
     .trim();
 }

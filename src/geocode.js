@@ -195,11 +195,12 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
   if (now - lastCallAt < MIN_GAP_MS) {
     throw new GeocodeError('RATE_LIMITED', MESSAGES.RATE_LIMITED);
   }
-  lastCallAt = now;
 
   if (typeof globalThis.fetch !== 'function') {
     throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
   }
+  // A missing fetch must not consume the rate-limit window.
+  lastCallAt = now;
 
   // Supersede whatever is still on the wire.
   cancelPending();
@@ -210,25 +211,43 @@ export async function searchPlaces(query, { limit = 6, signal } = {}) {
       ? [PROVIDERS.photon, PROVIDERS.nominatim]
       : [PROVIDERS.nominatim, PROVIDERS.photon];
 
-  for (const provider of order) {
-    const results = await askProvider(provider, text, count, signal);
-    if (results === null) continue; // قطع شبکه یا تایم اوت: سرویس بعدی
+  let sawEmpty = false;
+  let sawRateLimited = false;
 
+  for (const provider of order) {
+    // askProvider reports HTTP 429 through this object while still returning
+    // null, so the next provider gets a chance and the final error can be
+    // distinguished from a plain network failure.
+    const outcome = { rateLimited: false };
+    const results = await askProvider(provider, text, count, signal, outcome);
+    if (outcome.rateLimited) sawRateLimited = true;
+    if (results === null) continue; // شبکه، تایم اوت یا 429: سرویس بعدی
+
+    // Only a genuinely parsed, non-timed-out answer may become preferred.
     preferred = provider.id;
     if (results.length === 0) {
-      throw new GeocodeError('NO_RESULTS', MESSAGES.NO_RESULTS);
+      sawEmpty = true;
+      continue; // جواب خالی معتبر است؛ سرویس بعدی را هم امتحان کن
     }
     return results;
   }
 
+  if (sawEmpty) {
+    throw new GeocodeError('NO_RESULTS', MESSAGES.NO_RESULTS);
+  }
+  if (sawRateLimited) {
+    throw new GeocodeError('RATE_LIMITED', MESSAGES.RATE_LIMITED);
+  }
   throw new GeocodeError('NETWORK', MESSAGES.NETWORK);
 }
 
 /**
- * یک درخواست به یک سرویس. خروجی null یعنی این سرویس جواب نداد (شبکه یا تایم اوت)
- * و باید سرویس بعدی امتحان شود. لغو کاربر و سقف نرخ استثنا پرتاب می کنند.
+ * A single request to one provider. `null` means this provider did not answer
+ * (network error, timeout or HTTP 429) and the next one should be tried. Only
+ * a user abort throws. An HTTP 429 is reported via `outcome.rateLimited` so
+ * searchPlaces can raise a global RATE_LIMITED if every provider hit it.
  */
-async function askProvider(provider, text, count, signal) {
+async function askProvider(provider, text, count, signal, outcome = {}) {
   const controller = new AbortController();
   const entry = { controller };
   pending = entry;
@@ -268,9 +287,21 @@ async function askProvider(provider, text, count, signal) {
     return null;
   }
 
+  // A response that arrived after the attempt timed out must never be parsed
+  // or returned, otherwise searchPlaces could adopt it as `preferred`.
+  if (timedOut) {
+    cleanup();
+    return null;
+  }
+  if (signal && signal.aborted) {
+    cleanup();
+    throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
+  }
+
   if (response && response.status === 429) {
     cleanup();
-    throw new GeocodeError('RATE_LIMITED', MESSAGES.RATE_LIMITED);
+    outcome.rateLimited = true;
+    return null;
   }
   if (!response || response.ok === false) {
     cleanup();
@@ -283,7 +314,10 @@ async function askProvider(provider, text, count, signal) {
   } catch (err) {
     cleanup();
     if (timedOut) return null;
-    if (controller.signal.aborted) {
+    if (signal && signal.aborted) {
+      throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
+    }
+    if (isAbortError(err) || controller.signal.aborted) {
       throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
     }
     return null;
@@ -291,10 +325,12 @@ async function askProvider(provider, text, count, signal) {
 
   cleanup();
 
-  if (controller.signal.aborted && !timedOut) {
+  // The timeout may also have fired while json() was still pending.
+  if (timedOut) return null;
+  if (signal && signal.aborted) {
     throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
   }
-  if (signal && signal.aborted) {
+  if (controller.signal.aborted) {
     throw new GeocodeError('ABORTED', MESSAGES.ABORTED);
   }
 
@@ -311,6 +347,9 @@ const PHOTON_KIND = {
   locality: 'village',
   district: 'region',
   city: 'city',
+  town: 'city',
+  suburb: 'city',
+  neighbourhood: 'city',
   county: 'region',
   state: 'region',
   country: 'country',

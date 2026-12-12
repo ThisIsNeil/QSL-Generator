@@ -22,7 +22,11 @@ function toBase64(arrayBuffer) {
 }
 
 async function fetchBase64(name) {
-  const res = await fetch(`./src/fonts/Vazirmatn-${name}.woff2`);
+  // Resolve against this module, not the document: the app may be served from
+  // a nested path (or the SVG may be built in a worker) where ./src/fonts/...
+  // would point at the wrong place.
+  const url = new URL(`./fonts/Vazirmatn-${name}.woff2`, import.meta.url);
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`font ${name} not found`);
   return toBase64(await res.arrayBuffer());
 }

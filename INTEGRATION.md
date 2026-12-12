@@ -10,7 +10,7 @@ card = { title, a:{callsign,name,qth,lat,lon,grid}, b:{...},
          mapImage:'data:image/png;base64,...', distanceKm:number }
 opts = { fontFaceCss?:string, attribution?:string }
 ```
-Blank fields render `—`; Persian digits, RST direction and grid text are the renderer's job. Output is 1920x1080 or 1748x1240.
+Blank fields render `—`; Persian digits, RST direction and grid text are the renderer's job. Output is 1920x1080 or 1748x1240. `qso.dateUTC`/`timeUTC` are already formatted by the caller (Jalali date, `/` separators, Persian digits); the renderer does not convert Gregorian dates. Any U+200C in user text is stripped before it reaches the SVG.
 
 ## Map frame — `mapFit(card, template) -> { width, height, aspect, bounds }`
 Render at exactly `width x height` (x2 is fine) with `map.fitBounds(bounds, { padding: 0, animate: false })`; the SVG projects markers and the great circle through that same frame, so do not invent bounds. Bounds may sit outside ±180 for antimeridian pairs — keep `renderWorldCopies` on. Colour the map from `MAP_TOKENS[theme]` (`src/card/themes.js`).

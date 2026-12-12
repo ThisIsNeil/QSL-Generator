@@ -202,9 +202,11 @@ function fromGeolocation(timeoutMs) {
       settle(value);
     };
 
+    // Hard bound for this attempt only. The single overall grace lives in
+    // currentPosition, so it is never added on top of another grace here.
     timer = setTimeout(
       () => finish(reject, new LocationError('TIMEOUT', MESSAGES.TIMEOUT)),
-      timeoutMs + GRACE_MS,
+      Math.max(1, Math.round(timeoutMs)),
     );
 
     try {
@@ -242,15 +244,7 @@ function fromGeolocation(timeoutMs) {
  *   source: 'telegram'|'geolocation' }>}
  * @throws {LocationError} code UNSUPPORTED | DENIED | UNAVAILABLE | TIMEOUT | INTERRUPTED
  */
-export async function currentPosition({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const budget = positiveNumber(timeoutMs, DEFAULT_TIMEOUT_MS);
-  const started = Date.now();
-  const support = locationSupport();
-
-  if (!support.telegram && !support.geolocation) {
-    throw new LocationError('UNSUPPORTED', MESSAGES.UNSUPPORTED);
-  }
-
+async function acquirePosition(budget, started, support) {
   let telegramError = null;
 
   if (support.telegram) {
@@ -270,9 +264,10 @@ export async function currentPosition({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   }
 
   if (support.geolocation) {
-    const elapsed = Date.now() - started;
-    const remaining = budget - elapsed;
-    const geoBudget = Math.max(GRACE_MS, Math.min(remaining, budget));
+    const remaining = budget - (Date.now() - started);
+    // Never floor the last attempt above the real remaining budget: only the
+    // small per-attempt minimum applies, not the whole grace window.
+    const geoBudget = Math.max(MIN_ATTEMPT_MS, Math.min(remaining, budget));
     try {
       return await fromGeolocation(geoBudget);
     } catch (err) {
@@ -281,4 +276,30 @@ export async function currentPosition({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   }
 
   throw telegramError ?? new LocationError('UNSUPPORTED', MESSAGES.UNSUPPORTED);
+}
+
+export async function currentPosition({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const budget = positiveNumber(timeoutMs, DEFAULT_TIMEOUT_MS);
+  const started = Date.now();
+  const support = locationSupport();
+
+  if (!support.telegram && !support.geolocation) {
+    throw new LocationError('UNSUPPORTED', MESSAGES.UNSUPPORTED);
+  }
+
+  // One grace for the whole operation. Individual attempts have hard bounds,
+  // so this is only a safety net for unusually slow runtimes.
+  let deadlineTimer = null;
+  const deadline = new Promise((_, reject) => {
+    deadlineTimer = setTimeout(
+      () => reject(new LocationError('TIMEOUT', MESSAGES.TIMEOUT)),
+      budget + GRACE_MS,
+    );
+  });
+
+  try {
+    return await Promise.race([acquirePosition(budget, started, support), deadline]);
+  } finally {
+    if (deadlineTimer !== null) clearTimeout(deadlineTimer);
+  }
 }

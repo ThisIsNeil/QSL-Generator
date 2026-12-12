@@ -53,11 +53,13 @@ git push -u origin main
 2. در همین پوشه، با آدرس Pages:
 
 ```
-BOT_TOKEN=123:abc WEBAPP_URL=https://<user>.github.io/QSL-Generator/ node scripts/setup-bot.mjs
+BOT_TOKEN=$(cat ~/.qsl-bot-token) WEBAPP_URL=https://<user>.github.io/QSL-Generator/ node scripts/setup-bot.mjs
 ```
 
+توکن را در یک فایل جداگانه بگذار تا در تاریخچهٔ پوسته و لیست پروسهها نماند.
 این اسکریپت Menu Button ربات را به Mini App وصل می کند. بعد `t.me/<bot>` را باز کن و
-دکمه QSL را بزن. ربات لازم نیست روشن بماند و وب هوکی لازم نیست.
+دکمه QSL را بزن. ربات لازم نیست روشن بماند و وب هوکی لازم نیست. دستور `/start`
+ثبت نمیشود چون ربات هیچ handlerای برای پیامها ندارد.
 
 ## ذخیره اطلاعات کاربر
 

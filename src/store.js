@@ -55,6 +55,30 @@ export function storeSupport() {
   return { cloud: Boolean(cloudStorage()), local };
 }
 
+/**
+ * تمام عملیات خواندن/نوشتن پشت سر هم صف می شوند تا حذف ابر با ذخیرهٔ در پرواز
+ * تداخل نکند و بارگذاری وسط نوشتن، دادهٔ نیمه نوشته نشده نخواند.
+ */
+let queue = Promise.resolve();
+function serialize(task) {
+  const run = () => task();
+  const result = queue.then(run, run);
+  queue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+/** هر نسخهٔ ذخیره شده برچسب زمان می گیرد تا نسخه های قدیمی و تازه مقایسه شوند. */
+function savedAt(data) {
+  const value = data && data.savedAt;
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+/** نشانگر پاک شدن: وقتی حذف ابر ناموفق شد، به جای دادهٔ کهنه نوشته می شود. */
+const isCleared = (data) => Boolean(data && data.cleared === true);
+
 function byteLength(text) {
   try {
     return new TextEncoder().encode(text).length;
@@ -143,20 +167,30 @@ function parse(raw) {
   return { data: value, corrupt: false };
 }
 
-export async function loadState() {
+async function loadStateNow() {
   try {
+    let fromCloud = null;
     if (cloudStorage()) {
       const res = await cloudCall('getItem', STORE_KEY);
-      const fromCloud = parse(res.ok ? res.value : null);
-
-      if (fromCloud.data) return { data: fromCloud.data, source: 'cloud' };
+      fromCloud = parse(res.ok ? res.value : null);
       // داده خراب در ابر را پاک می کنیم تا بار بعد دوباره خوانده نشود.
       if (fromCloud.corrupt) await cloudCall('removeItem', STORE_KEY);
+      else if (isCleared(fromCloud.data)) fromCloud = null;
     }
 
-    const fromLocal = parse(readLocal());
-    if (fromLocal.data) return { data: fromLocal.data, source: 'local' };
+    let fromLocal = parse(readLocal());
     if (fromLocal.corrupt) removeLocal();
+    else if (isCleared(fromLocal.data)) fromLocal = null;
+
+    // اگر نوشتن ابر timeout شده باشد، تازه ترین نسخه فقط محلی است. بدون مقایسهٔ
+    // برچسب زمان، بار بعدی نسخهٔ قدیمی ابر دوباره حاکم می شد.
+    if (fromCloud?.data && fromLocal.data) {
+      return savedAt(fromLocal.data) > savedAt(fromCloud.data)
+        ? { data: fromLocal.data, source: 'local' }
+        : { data: fromCloud.data, source: 'cloud' };
+    }
+    if (fromCloud?.data) return { data: fromCloud.data, source: 'cloud' };
+    if (fromLocal.data) return { data: fromLocal.data, source: 'local' };
   } catch {
     /* هر خطای پیش بینی نشده: حافظه خالی */
   }
@@ -164,9 +198,13 @@ export async function loadState() {
   return { data: null, source: null };
 }
 
-export async function saveState(data) {
+export function loadState() {
+  return serialize(loadStateNow);
+}
+
+async function saveStateNow(data) {
   try {
-    const raw = JSON.stringify(data);
+    const raw = JSON.stringify({ ...data, savedAt: Date.now() });
     if (typeof raw !== 'string') return { source: 'none' };
 
     // بالای سقف ابر، بی صدا فقط محلی ذخیره می شود.
@@ -188,14 +226,27 @@ export async function saveState(data) {
   }
 }
 
-export function clearState() {
+export function saveState(data) {
+  return serialize(() => saveStateNow(data));
+}
+
+async function clearStateNow() {
   try {
     if (cloudStorage()) {
-      // تمیزکاری ابر منتظر نمی ماند؛ خطایش هم مهم نیست.
-      cloudCall('removeItem', STORE_KEY).catch(() => {});
+      // منتظر می مانیم تا حذف ابر با ذخیرهٔ بعدی تداخل نکند.
+      const removed = await cloudCall('removeItem', STORE_KEY);
+      if (!removed.ok) {
+        // حذف ناموفق نباید باعث برگشت کارت کهنه در بار بعدی شود؛ نشانگر پاک
+        // شدن را می نویسیم تا loadState آن را «بدون داده» بداند.
+        await cloudCall('setItem', STORE_KEY, JSON.stringify({ cleared: true, savedAt: Date.now() }));
+      }
     }
-    removeLocal();
   } catch {
     /* بی اهمیت */
   }
+  removeLocal();
+}
+
+export function clearState() {
+  return serialize(clearStateNow);
 }

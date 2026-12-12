@@ -6,13 +6,17 @@
  *   BOT_TOKEN=123:abc WEBAPP_URL=https://user.github.io/QSL-Generator/ node scripts/setup-bot.mjs
  */
 
-const token = process.env.BOT_TOKEN;
-const url = process.env.WEBAPP_URL;
-const label = process.env.BUTTON_TEXT || 'QSL';
+const token = (process.env.BOT_TOKEN || '').trim();
+const url = (process.env.WEBAPP_URL || '').trim();
+const label = (process.env.BUTTON_TEXT || 'QSL').trim();
 
 if (!token || !url) {
   console.error('BOT_TOKEN و WEBAPP_URL لازم است.');
   console.error('  BOT_TOKEN=123:abc WEBAPP_URL=https://<user>.github.io/QSL-Generator/ node scripts/setup-bot.mjs');
+  process.exit(1);
+}
+if (!/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
+  console.error('BOT_TOKEN معتبر نیست.');
   process.exit(1);
 }
 if (!url.startsWith('https://')) {
@@ -43,14 +47,9 @@ await call('setChatMenuButton', {
 });
 console.log(`Menu Button تنظیم شد -> ${url}`);
 
-// میانبر /start هم همان Mini App را باز کند
-await call('setMyCommands', {
-  commands: [{ command: 'start', description: 'ساخت کارت QSL' }],
-});
-
 console.log('');
 console.log('لینک مستقیم:');
 console.log(`  https://t.me/${me.username}`);
 console.log('');
-console.log('نکته: خود ربات پیامی نمی فرستد و لازم نیست روشن بماند.');
-console.log('اگر /start کار نکرد، یک webhook سبک لازم می شود؛ فعلا Menu Button کافی است.');
+console.log('نکته: ربات webhook ندارد و لازم نیست روشن بماند؛ فقط Menu Button کار می کند.');
+console.log('دستور /start ثبت نشده چون هیچ handlerای برای آن وجود ندارد.');

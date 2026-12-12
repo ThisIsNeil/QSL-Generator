@@ -72,27 +72,48 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+// Ownership of the URL shown by a sheet. A URL already handed to
+// Telegram.WebApp.downloadFile() belongs to Telegram and must not be revoked
+// when the sheet closes; only URLs owned by the sheet are released.
+const sheetUrls = new WeakMap();
+
 /**
  * شیت ذخیره. در webview تلگرام روی iOS، دانلود programmatic
  * قابل اعتماد نیست؛ تنها مسیری که همیشه کار می کند نمایش تصویر
  * و نگه داشتن آن است. پس شیت را همیشه به عنوان پشتوانه می دهیم.
+ * @param {string} blobUrl
+ * @param {string} filename
+ * @param {{ownsUrl?:boolean}} opts ownsUrl=false when the URL was passed to Telegram
  */
-export function showSaveSheet(blobUrl, filename) {
-  document.getElementById('qsl-save-sheet')?.remove();
+export function showSaveSheet(blobUrl, filename, { ownsUrl = true } = {}) {
+  const previous = document.getElementById('qsl-save-sheet');
+  if (previous) {
+    const old = sheetUrls.get(previous);
+    if (old?.ownsUrl) URL.revokeObjectURL(old.url);
+    sheetUrls.delete(previous);
+    previous.remove();
+  }
 
   const sheet = document.createElement('div');
   sheet.id = 'qsl-save-sheet';
   sheet.dir = 'rtl';
+  // Static markup only: set the filename and URL as attributes so neither can
+  // break out of an HTML attribute and inject markup into the sheet.
   sheet.innerHTML = `
     <div class="qsl-sheet-card">
       <p class="qsl-sheet-title">ذخیره کارت</p>
       <p class="qsl-sheet-hint">تصویر را نگه دار و «ذخیره تصویر» را بزن، یا دکمه زیر را امتحان کن.</p>
-      <img class="qsl-sheet-img" alt="کارت QSL ساخته شده" src="${blobUrl}" />
+      <img class="qsl-sheet-img" alt="کارت QSL ساخته شده" />
       <div class="qsl-sheet-actions">
-        <a class="qsl-sheet-btn" href="${blobUrl}" download="${filename}">دانلود فایل</a>
+        <a class="qsl-sheet-btn" download>دانلود فایل</a>
         <button class="qsl-sheet-btn qsl-sheet-close" type="button">بستن</button>
       </div>
     </div>`;
+  sheet.querySelector('.qsl-sheet-img').setAttribute('src', blobUrl);
+  const link = sheet.querySelector('a.qsl-sheet-btn');
+  link.setAttribute('href', blobUrl);
+  link.setAttribute('download', filename);
+
   sheet.style.cssText = [
     'position:fixed', 'inset:0', 'z-index:9999',
     'background:rgba(6,8,11,.86)', 'display:flex',
@@ -100,9 +121,13 @@ export function showSaveSheet(blobUrl, filename) {
     'backdrop-filter:blur(6px)',
   ].join(';');
 
+  sheetUrls.set(sheet, { url: blobUrl, ownsUrl });
+
   const close = () => {
+    const info = sheetUrls.get(sheet);
+    if (info?.ownsUrl) URL.revokeObjectURL(info.url);
+    sheetUrls.delete(sheet);
     sheet.remove();
-    URL.revokeObjectURL(blobUrl);
   };
   sheet.addEventListener('click', (e) => {
     if (e.target === sheet || e.target.closest('.qsl-sheet-close')) close();
@@ -124,7 +149,8 @@ export async function saveBlob(blob, filename) {
   if (wa?.downloadFile) {
     try {
       wa.downloadFile({ url: objectUrl, file_name: filename });
-      showSaveSheet(objectUrl, filename);
+      // Telegram now owns this URL; closing the sheet must not revoke it.
+      showSaveSheet(objectUrl, filename, { ownsUrl: false });
       return 'telegram';
     } catch {
       /* می افتد روی مسیر بعدی */

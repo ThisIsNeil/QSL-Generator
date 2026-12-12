@@ -165,3 +165,132 @@ test('formatUtcForCard: empty result for incomplete input', () => {
     { time: '', date: '' },
   );
 });
+
+test('formatUtcForCard: rejects impossible calendar dates and times', () => {
+  const dates = [
+    '2026-02-30', // would roll over into March
+    '2026-13-01', // month out of range
+    '2026-00-01',
+    '2026-01-00',
+    '2026-01-32',
+    '2025-02-29', // non-leap year
+  ];
+  for (const dateUTC of dates) {
+    assert.deepEqual(
+      formatUtcForCard({ dateUTC, timeUTC: '23:45' }),
+      { time: '', date: '' },
+      `date ${dateUTC} must be rejected`,
+    );
+  }
+
+  const times = ['24:00', '99:99', '12:60', '23:99'];
+  for (const timeUTC of times) {
+    assert.deepEqual(
+      formatUtcForCard({ dateUTC: '2026-12-08', timeUTC }),
+      { time: '', date: '' },
+      `time ${timeUTC} must be rejected`,
+    );
+  }
+});
+
+test('formatUtcForCard: accepts a real leap day', () => {
+  const out = formatUtcForCard({ dateUTC: '2024-02-29', timeUTC: '12:34' });
+  assert.match(out.date, /^[۰-۹]{4}-[۰-۹]{2}-[۰-۹]{2}$/);
+  assert.equal(out.time, '۱۲:۳۴');
+});
+
+test('isValidRst: accepts Persian and Arabic-Indic digits', () => {
+  assert.equal(isValidRst('CW', '۵۹۹'), true);
+  assert.equal(isValidRst('CW', '٥٩٩'), true);
+  assert.equal(isValidRst('FT8', '٥٧٩'), true);
+  assert.equal(isValidRst('SSB', '٥٩'), true);
+  assert.equal(isValidRst('SSB', '۵۹'), true);
+  assert.equal(isValidRst('CW', '۵۹'), false); // three digits required
+  assert.equal(isValidRst('SSB', '٥٩٩'), false); // two digits required
+  assert.equal(isValidRst('CW', '٥۹۹'), true); // mixed Persian + Arabic-Indic digits
+});
+
+test('parseRst: normalizes Persian and Arabic-Indic digits to ASCII', () => {
+  assert.deepEqual(parseRst('CW', '۵۹۹'), {
+    r: 5, s: 9, t: 9, canonical: '599',
+  });
+  assert.deepEqual(parseRst('SSB', '٥٩'), { r: 5, s: 9, canonical: '59' });
+  assert.deepEqual(parseRst('', '٥٧٩'), { r: 5, s: 7, t: 9, canonical: '579' });
+});
+
+/** Run fn with ICU fa-IR parts supplied by a fake formatter. */
+function withIcuDigits(parts, fn) {
+  const realIntl = globalThis.Intl;
+  class FakeDateTimeFormat {
+    constructor(_locale, options) {
+      this.isDate = Boolean(options && options.calendar === 'persian');
+    }
+    formatToParts() {
+      return this.isDate ? parts.date : parts.time;
+    }
+  }
+  Object.defineProperty(globalThis, 'Intl', {
+    value: { DateTimeFormat: FakeDateTimeFormat },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    return fn();
+  } finally {
+    Object.defineProperty(globalThis, 'Intl', {
+      value: realIntl,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+test('digitsOfWidth via ICU: Persian digits are padded, never reduced to 00', () => {
+  withIcuDigits(
+    {
+      time: [
+        { type: 'hour', value: '۲۳' },
+        { type: 'literal', value: ':' },
+        { type: 'minute', value: '۴۵' },
+      ],
+      date: [
+        { type: 'year', value: '۱۴۰۵' },
+        { type: 'literal', value: '-' },
+        { type: 'month', value: '۰۹' },
+        { type: 'literal', value: '-' },
+        { type: 'day', value: '۱۷' },
+      ],
+    },
+    () => {
+      assert.deepEqual(formatUtcForCard({ dateUTC: '2026-12-08', timeUTC: '23:45' }), {
+        time: '۲۳:۴۵',
+        date: '۱۴۰۵-۰۹-۱۷',
+      });
+    },
+  );
+});
+
+test('digitsOfWidth via ICU: Arabic-Indic digits and single-digit parts are padded', () => {
+  withIcuDigits(
+    {
+      time: [
+        { type: 'hour', value: '٢' },
+        { type: 'literal', value: ':' },
+        { type: 'minute', value: '٥' },
+      ],
+      date: [
+        { type: 'year', value: '١٤٠٥' },
+        { type: 'literal', value: '-' },
+        { type: 'month', value: '٩' },
+        { type: 'literal', value: '-' },
+        { type: 'day', value: '٧' },
+      ],
+    },
+    () => {
+      assert.deepEqual(formatUtcForCard({ dateUTC: '2026-12-08', timeUTC: '23:45' }), {
+        time: '۰۲:۰۵',
+        date: '۱۴۰۵-۰۹-۰۷',
+      });
+    },
+  );
+});

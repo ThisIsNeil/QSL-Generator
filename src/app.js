@@ -40,6 +40,8 @@ const state = {
   lookPinned: false,
   theme: 'night-gold',
   themePinned: false,
+  // آخرین باندی که فرم دیده؛ فقط هنگام ورود به PMR مود را FM می کنیم.
+  lastPmrBand: null,
   template: 'digital-16x9',
   title: '',
   fontCss: '',
@@ -92,6 +94,8 @@ function setActiveTab(name) {
     const on = tab.dataset.tab === name;
     tab.classList.toggle('is-active', on);
     tab.setAttribute('aria-selected', String(on));
+    // roving tabindex: فقط تب_active در ترتیب Tab، بقیه با کلیدهای جهت دار.
+    tab.tabIndex = on ? 0 : -1;
   });
   document.querySelectorAll('.view').forEach((view) => {
     const on = view.id === `panel-${name}`;
@@ -183,8 +187,12 @@ function readForm() {
 
   const callA = normalizeCallsign(read('a-callsign'));
   const callB = normalizeCallsign(read('b-callsign'));
+  const callsignsChanged = callA !== state.a.callsign || callB !== state.b.callsign;
   state.a.callsign = callA;
   state.b.callsign = callB;
+  // برچسب مارکر زنده و عکس نقشهٔ کارت هم کال ساین را نشان می دهند؛ بدون این،
+  // متن SVG بهروز میشد ولی نقشه کال ساین کهنه نگه میداشت.
+  if (callsignsChanged) pushStations();
 
   state.qso.dateUTC = read('q-date') || '';
   state.qso.timeUTC = read('q-time') || '';
@@ -204,11 +212,19 @@ function syncPmrFields() {
   const pmr = $('pmr-fields');
   if (!pmr) return;
   const on = state.qso.band === 'pmr';
+  const previousBand = state.lastPmrBand;
   pmr.hidden = !on;
+  state.lastPmrBand = state.qso.band;
   if (!on) return;
 
-  const modeSelect = $('q-mode');
-  if (modeSelect) modeSelect.value = 'FM';
+  // فقط لحظهٔ ورود به PMR پیش فرض FM می گذاریم؛ بعد از آن مود دست کاربر است.
+  if (previousBand !== 'pmr' || state.qso.mode === '') {
+    const modeSelect = $('q-mode');
+    if (modeSelect) {
+      modeSelect.value = 'FM';
+      state.qso.mode = 'FM';
+    }
+  }
 
   const net = $('q-net');
   const ch = $('q-ch');
@@ -236,7 +252,9 @@ function cardPayload() {
   return {
     title: state.title,
     theme: state.theme,
+    themePinned: state.themePinned,
     lookId: state.lookId,
+    lookPinned: state.lookPinned,
     template: state.template,
     showStreetNames: state.showStreetNames,
     a: station(state.a),
@@ -315,7 +333,8 @@ function cleanLook(value, fallback) {
 
 function cleanTemplate(value, fallback) {
   const text = cleanText(value, 32);
-  return FORMATS[text] ? text : fallback;
+  // '__proto__' و 'constructor' هم truthyاند؛ فقط کلیدهای خود قالب معتبرند.
+  return Object.hasOwn(FORMATS, text) ? text : fallback;
 }
 
 function sanitizeState(raw) {
@@ -332,7 +351,11 @@ function sanitizeState(raw) {
   return {
     title: cleanText(src.title, 40),
     theme: cleanTheme(src.theme, state.theme),
+    themePinned:
+      typeof src.themePinned === 'boolean' ? src.themePinned : state.themePinned,
     lookId: cleanLook(src.lookId, state.lookId),
+    lookPinned:
+      typeof src.lookPinned === 'boolean' ? src.lookPinned : state.lookPinned,
     template: cleanTemplate(src.template, state.template),
     showStreetNames:
       typeof src.showStreetNames === 'boolean' ? src.showStreetNames : state.showStreetNames,
@@ -359,6 +382,9 @@ function applyRestored(clean) {
   state.qso = { ...state.qso, ...clean.qso };
   state.template = clean.template;
   state.showStreetNames = clean.showStreetNames;
+  // قبل از selectLook می آید تا تمی که کاربر صریحاً انتخاب کرده عوض نشود.
+  state.themePinned = clean.themePinned;
+  state.lookPinned = clean.lookPinned;
 
   // ایستگاهی که نقطه ندارد فعال می شود تا جریان عادی همان را بخواهد.
   const aReady = hasPoint(state.a);
@@ -413,10 +439,19 @@ function askConfirm(text) {
   const wa = window.Telegram?.WebApp;
   if (typeof wa?.showConfirm === 'function') {
     return new Promise((resolve) => {
+      let settled = false;
+      const settle = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Boolean(ok));
+      };
+      // برخی کلاینتها callback را صدا نمیزنند؛ بدون مهلت، دکمه پاک کردن میماند.
+      const timer = setTimeout(() => settle(false), 6000);
       try {
-        wa.showConfirm(text, (ok) => resolve(Boolean(ok)));
+        wa.showConfirm(text, settle);
       } catch {
-        resolve(window.confirm(text));
+        settle(window.confirm(text));
       }
     });
   }
@@ -425,8 +460,11 @@ function askConfirm(text) {
 
 /** پاک کردن ذخیره و برگشت کل کارت به حالت اول؛ وگرنه اولین تغییر دوباره ذخیره می کند. */
 async function resetCard() {
-  clearState();
+  // اول timer را متوقف کن: ذخیرهای که حین await clearing اجرا شود، داده قدیمی
+  // را دوباره می نویسد و پاک کردن بی اثر می شود.
   if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  await clearState();
 
   state.title = '';
   state.a = emptyStation();
@@ -446,12 +484,23 @@ async function resetCard() {
   state.lookId = defaultLookId();
   state.lookPinned = false;
   state.themePinned = false;
+  state.lastPmrBand = null;
   state.showStreetNames = true;
 
-  try {
-    await applyLook(state.map, state.lookId);
-  } catch (error) {
-    console.error(error);
+  // رندر در پرواز نباید بعد از پاک شدن، کارت قدیمی را دوباره روی صفحه بگذارد.
+  previewToken += 1;
+  previewQueued = false;
+  if (lastPreviewUrl) {
+    URL.revokeObjectURL(lastPreviewUrl);
+    lastPreviewUrl = null;
+  }
+
+  if (state.map) {
+    try {
+      await applyLook(state.map, state.lookId);
+    } catch (error) {
+      console.error(error);
+    }
   }
   setStreetNames(state.map, true);
   setPressed(lookButtons(), 'look', state.lookId);
@@ -527,12 +576,17 @@ async function mapImageFor(template, fit, pixelRatio) {
     appliedLook,
     pixelRatio,
     state.showStreetNames ? 'st' : 'nost',
-    state.a.lat, state.a.lon,
-    state.b.lat, state.b.lon,
+    state.a.lat, state.a.lon, state.a.callsign,
+    state.b.lat, state.b.lon, state.b.callsign,
   ].join('|');
 
   // فقط متن عوض شده؟ همان تصویر نقشه دوباره مصرف می شود.
   if (previewMapCache.key === key) return previewMapCache.url;
+  // بدون نقشه (CDN/WebGL دردسترس نیست) کارت هم باید ساخته شود.
+  if (!state.map) {
+    previewMapCache = { key, url: '' };
+    return '';
+  }
 
   const url = await snapshotMap(state.map, {
     width: fit.width,
@@ -572,7 +626,7 @@ async function drawCard(template, pixelRatio) {
 }
 
 async function renderPreview() {
-  if (!state.map) return;
+  // بدون نقشه هم کارت قابل ساخت است؛ پنل نقشه فقط تصویر ندارد.
 
   // با نبود یک ایستگاه (مثلا بعد از بازنشانی) کارت قبلی نباید روی صفحه بماند.
   if (!bothStationsReady()) {
@@ -645,16 +699,16 @@ async function bootMap() {
 
     setStreetNames(state.map, state.showStreetNames);
 
-    // نقشه snapshot را در پس زمینه گرم می کنیم تا اولین پیش نمایش سریع باشد.
-    warmSnapshot(state.map, { width: 960, height: 768, pixelRatio: 1 }).catch(() => {});
+    // همان ابعاد پیش نمایش ۱۶:۹ را گرم می کنیم تا اولین عکس مجبور به resize نشود.
+    warmSnapshot(state.map, { width: 1920, height: 1080, pixelRatio: 1 }).catch(() => {});
   } catch (error) {
     console.error(error);
     const unavailable = error?.code === MAP_UNAVAILABLE || error?.message === MAP_UNAVAILABLE;
     if (el.mapwrap) {
       el.mapwrap.innerHTML = `<p class="map__error">${
         unavailable
-          ? 'این دستگاه نقشه برداری را پشتیبانی نمی کند. برنامه را در مرورگر به روز تلگرام باز کنید.'
-          : 'نقشه بارگذاری نشد. اتصال اینترنت را بررسی کنید.'
+          ? 'نقشه در دسترس نیست. می توانید با «اینجام» یا جستجو نقطه بزنید و کارت بسازید.'
+          : 'نقشه بارگذاری نشد. اتصال اینترنت را بررسی کنید؛ با جستجو یا موقعیت هم می شود کارت ساخت.'
       }</p>`;
     }
   }
@@ -780,10 +834,13 @@ function wireSearch() {
   if (!sheet || !input || !results) return;
 
   let timer = null;
+  let hideTimer = null;
   let controller = null;
   let query = '';
 
   function open() {
+    // بستن قبلی با تأخیر ۲۶۰ms نباید شیت تازه بازشده را پنهان کند.
+    clearTimeout(hideTimer);
     sheet.hidden = false;
     requestAnimationFrame(() => sheet.classList.add('is-open'));
     openBtn?.setAttribute('aria-expanded', 'true');
@@ -798,9 +855,12 @@ function wireSearch() {
     controller = null;
     input.value = '';
     query = '';
+    results.dataset.query = '';
     results.textContent = '';
-    setTimeout(() => {
-      sheet.hidden = true;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      // اگر در این فاصله دوباره باز شده، نباید پنهان شود.
+      if (!sheet.classList.contains('is-open')) sheet.hidden = true;
     }, 260);
   }
 
@@ -816,11 +876,13 @@ function wireSearch() {
     results.textContent = '';
     if (!items.length) return message('مکانی با این نام پیدا نشد.', 'place__empty');
 
-    for (const item of items) {
+    items.forEach((item, index) => {
       const li = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'place';
+      // قرارداد INTEGRATION.md: هر نتیجه با data-index به آرایه نتایج وصل است.
+      button.dataset.index = String(index);
 
       const name = document.createElement('span');
       name.className = 'place__name';
@@ -839,13 +901,16 @@ function wireSearch() {
 
       li.appendChild(button);
       results.appendChild(li);
-    }
+    });
     return undefined;
   }
 
   async function run(nextQuery) {
-    query = nextQuery.trim();
-    if (query.length < 2) {
+    // عبارت این درخواست را در متغیر محلی نگه می داریم؛ متغیر مشترک query ممکن
+    // است توسط درخواست بعدی عوض شود و نتیجه کهنه را معتبر جلوه دهد.
+    const text = nextQuery.trim();
+    query = text;
+    if (text.length < 2) {
       results.textContent = '';
       return;
     }
@@ -855,15 +920,15 @@ function wireSearch() {
     controller = new AbortController();
 
     try {
-      const items = await searchPlaces(query, { signal: controller.signal });
-      if (results.dataset.query !== query) return;
+      const items = await searchPlaces(text, { signal: controller.signal });
+      if (results.dataset.query !== text) return;
       render(items);
     } catch (error) {
       if (error instanceof GeocodeError && error.code === 'ABORTED') return;
       // Nominatim یک درخواست در ثانیه؛ اگر به سقف خوردیم یک بار بعد از مکث دوباره می زنیم.
       if (error instanceof GeocodeError && error.code === 'RATE_LIMITED') {
         setTimeout(() => {
-          if (results.dataset.query === query) run(query);
+          if (results.dataset.query === text) run(text);
         }, 1250);
         return;
       }
@@ -900,7 +965,6 @@ let exporting = false;
 
 async function exportCard(template, { share = false } = {}) {
   if (exporting) return;
-  if (!state.map) return toast('نقشه آماده نیست', 'error');
   if (!bothStationsReady()) return toast('اول دو ایستگاه را روی نقشه ثبت کنید', 'error');
 
   exporting = true;
@@ -965,8 +1029,24 @@ async function selectLook(lookId, { pin = false, silent = false } = {}) {
 }
 
 function wireUI() {
-  document.querySelectorAll('.tab').forEach((tab) => {
+  const tabs = Array.from(document.querySelectorAll('.tab'));
+  tabs.forEach((tab) => {
     tab.addEventListener('click', () => setActiveTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (event) => {
+      const rtl = document.documentElement.dir === 'rtl';
+      const forward = rtl ? 'ArrowLeft' : 'ArrowRight';
+      const backward = rtl ? 'ArrowRight' : 'ArrowLeft';
+      let next = null;
+      const current = tabs.indexOf(tab);
+      if (event.key === forward) next = (current + 1) % tabs.length;
+      else if (event.key === backward) next = (current - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      if (next == null) return;
+      event.preventDefault();
+      tabs[next].focus();
+      setActiveTab(tabs[next].dataset.tab);
+    });
   });
 
   document.querySelectorAll('[data-station]').forEach((btn) => {
@@ -1016,8 +1096,12 @@ function wireUI() {
 
   lookButtons().forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectLook(btn.dataset.look, { pin: true }).then(() => schedulePreview(80));
-      scheduleSave();
+      // تم از استایل نقشه مشتق می شود؛ ذخیره باید بعد از اتمام selectLook باشد
+      // وگرنه look تازه با theme کهنه ذخیره می شود.
+      selectLook(btn.dataset.look, { pin: true }).then(() => {
+        schedulePreview(80);
+        scheduleSave();
+      });
     });
   });
 
@@ -1043,9 +1127,10 @@ function wireUI() {
     });
   });
 
-  el.btnPng?.addEventListener('click', () => exportCard('digital-16x9'));
+  // دکمه «ذخیره تصویر» و «ارسال» از قالب انتخابشده تبعیت می کنند؛ چاپ همیشه A6 است.
+  el.btnPng?.addEventListener('click', () => exportCard(state.template));
   el.btnPrint?.addEventListener('click', () => exportCard('print-a6'));
-  el.btnShare?.addEventListener('click', () => exportCard('digital-16x9', { share: true }));
+  el.btnShare?.addEventListener('click', () => exportCard(state.template, { share: true }));
 }
 
 function fillInitialForm() {
@@ -1068,19 +1153,26 @@ function fillInitialForm() {
   set('q-rst-received', state.qso.rstReceived);
   set('q-net', state.qso.network);
   set('q-ch', state.qso.channel);
+  // مقدار بازیابی شده دست نخورده بماند؛ FM فقط هنگام ورود تازه به PMR پیش فرض است.
+  state.lastPmrBand = state.qso.band;
   syncPmrFields();
 }
 
 function initTelegram() {
   const wa = window.Telegram?.WebApp;
   if (!wa) return;
-  try {
-    wa.ready?.();
-    wa.expand?.();
-    wa.setHeaderColor?.('#0a0f16');
-    wa.setBackgroundColor?.('#0a0f16');
-  } catch {
-    /* بیرون از تلگرام، بی اهمیت */
+  // هر فراخوانی جداگانه: اگر expand در کلاینت قدیمی پرتاب کند، رنگهاยัง تنظیم شوند.
+  for (const call of [
+    () => wa.ready?.(),
+    () => wa.expand?.(),
+    () => wa.setHeaderColor?.('#0a0f16'),
+    () => wa.setBackgroundColor?.('#0a0f16'),
+  ]) {
+    try {
+      call();
+    } catch {
+      /* بیرون از تلگرام یا کلاینت ناقص، بی اهمیت */
+    }
   }
 }
 

@@ -43,6 +43,29 @@ function okResponse(payload) {
   };
 }
 
+function rateLimitedResponse() {
+  return {
+    ok: false,
+    status: 429,
+    json: async () => ({}),
+  };
+}
+
+/** Photon returns GeoJSON; `type` is used for the kind mapping. */
+function photonResponse(types) {
+  return {
+    features: types.map((type, index) => ({
+      geometry: { coordinates: [51.389 + index * 0.01, 35.6892] },
+      properties: {
+        name: `مکان-${index}`,
+        type,
+        osm_type: 'node',
+        osm_id: index + 1,
+      },
+    })),
+  };
+}
+
 test('searchPlaces: short queries reject EMPTY without any request', async () => {
   const { searchPlaces, GeocodeError } = await freshGeocode();
   let calls = 0;
@@ -98,19 +121,58 @@ test('searchPlaces: maps Nominatim features to name/detail/kind/coords', async (
   });
 });
 
-test('searchPlaces: HTTP 429 becomes RATE_LIMITED', async () => {
+test('searchPlaces: HTTP 429 on all providers becomes RATE_LIMITED', async () => {
   const { searchPlaces, GeocodeError } = await freshGeocode();
-  globalThis.fetch = async () => ({
-    ok: false,
-    status: 429,
-    json: async () => ({}),
-  });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return rateLimitedResponse();
+  };
 
   await assert.rejects(searchPlaces('تهران'), (err) => {
     assert.ok(err instanceof GeocodeError);
     assert.equal(err.code, 'RATE_LIMITED');
     return true;
   });
+  assert.equal(calls, 2, 'a 429 must not stop the fallback provider');
+});
+
+test('searchPlaces: an empty primary result falls back to the next provider', async () => {
+  const { searchPlaces } = await freshGeocode();
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    urls.push(target);
+    if (target.includes('nominatim')) return okResponse([]);
+    return okResponse(photonResponse(['town', 'suburb', 'neighbourhood']));
+  };
+
+  const results = await searchPlaces('تهران');
+
+  assert.equal(urls.length, 2);
+  assert.match(urls[0], /nominatim/);
+  assert.match(urls[1], /photon/);
+  assert.equal(results.length, 3);
+  assert.deepEqual(results.map((item) => item.kind), ['city', 'city', 'city']);
+});
+
+test('searchPlaces: HTTP 429 on the primary falls back to the next provider', async () => {
+  const { searchPlaces } = await freshGeocode();
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    urls.push(target);
+    if (target.includes('nominatim')) return rateLimitedResponse();
+    return okResponse(photonResponse(['city']));
+  };
+
+  const results = await searchPlaces('تهران');
+
+  assert.equal(urls.length, 2);
+  assert.match(urls[0], /nominatim/);
+  assert.match(urls[1], /photon/);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, 'مکان-0');
 });
 
 test('searchPlaces: a fetch failure becomes NETWORK', async () => {
@@ -126,9 +188,26 @@ test('searchPlaces: a fetch failure becomes NETWORK', async () => {
   });
 });
 
-test('searchPlaces: zero features becomes NO_RESULTS', async () => {
+test('searchPlaces: empty answers from all providers become NO_RESULTS', async () => {
   const { searchPlaces, GeocodeError } = await freshGeocode();
-  globalThis.fetch = async () => okResponse([]);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return okResponse([]);
+  };
+
+  await assert.rejects(searchPlaces('جایی که نیست'), (err) => {
+    assert.ok(err instanceof GeocodeError);
+    assert.equal(err.code, 'NO_RESULTS');
+    return true;
+  });
+  assert.equal(calls, 2, 'a valid empty answer must not stop the fallback provider');
+});
+
+test('searchPlaces: an empty answer wins over 429 when providers disagree', async () => {
+  const { searchPlaces, GeocodeError } = await freshGeocode();
+  globalThis.fetch = async (url) =>
+    String(url).includes('nominatim') ? okResponse([]) : rateLimitedResponse();
 
   await assert.rejects(searchPlaces('جایی که نیست'), (err) => {
     assert.ok(err instanceof GeocodeError);
@@ -195,4 +274,52 @@ test('searchPlaces: a second call inside 1100 ms throws RATE_LIMITED', async () 
     return true;
   });
   assert.equal(calls, 1, 'the superseded call must not reach the network');
+});
+
+test('searchPlaces: a response arriving after the timeout is ignored', async (t) => {
+  const { searchPlaces } = await freshGeocode();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const urls = [];
+  let lateJsonCalls = 0;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    urls.push(target);
+    if (target.includes('nominatim')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          lateJsonCalls += 1;
+          return FEATURES;
+        },
+      };
+    }
+    return okResponse(photonResponse(['city']));
+  };
+
+  const pending = searchPlaces('تهران');
+  t.mock.timers.tick(4500); // fire the internal ATTEMPT_TIMEOUT_MS timer
+  const results = await pending;
+
+  assert.equal(lateJsonCalls, 0, 'a late body must never be parsed');
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /photon/, 'the timed-out provider must not win');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].name, 'مکان-0');
+});
+
+test('searchPlaces: a missing fetch does not consume the rate-limit window', async () => {
+  const { searchPlaces, GeocodeError } = await freshGeocode();
+  globalThis.fetch = undefined;
+
+  await assert.rejects(searchPlaces('تهران'), (err) => {
+    assert.ok(err instanceof GeocodeError);
+    assert.equal(err.code, 'NETWORK');
+    return true;
+  });
+
+  globalThis.fetch = async () => okResponse(FEATURES.slice(0, 1));
+  const results = await searchPlaces('تهران');
+  assert.equal(results.length, 1, 'the next call must still be allowed through');
 });
