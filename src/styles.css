@@ -101,7 +101,9 @@ body {
   justify-content: space-between;
   gap: 12px;
   height: var(--head);
-  padding: env(safe-area-inset-top, 0px) 2px 0;
+  /* همان عرض کامل نوار وضعیت؛ محتوا با لبه ۱۶پیکسل آن هم تراز می ماند. */
+  margin: 0 -14px;
+  padding: env(safe-area-inset-top, 0px) 16px 0;
   background: rgba(10, 15, 22, 0.86);
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
@@ -1363,6 +1365,11 @@ select:focus-visible {
   }
 
   .status {
+    margin-inline: -20px;
+    padding-inline: 22px;
+  }
+
+  .topbar {
     margin-inline: -20px;
     padding-inline: 22px;
   }

@@ -207,14 +207,14 @@ function readForm() {
   updateDerived();
 }
 
-/** شبکه و کانال فقط وقتی باند «بی سیم 446» انتخاب شده معنی دارند. */
+/** شبکه و کانال فقط وقتی باند «بی سیم 443MHz» انتخاب شده معنی دارند. */
 function syncPmrFields() {
   const pmr = $('pmr-fields');
   if (!pmr) return;
   const on = state.qso.band === 'pmr';
   const previousBand = state.lastPmrBand;
   const modeSelect = $('q-mode');
-  // در بی سیم 446 مود باید مشخص باشد؛ گزینهٔ «-» قابل انتخاب نیست.
+  // در بی سیم 443MHz مود باید مشخص باشد؛ گزینهٔ «-» قابل انتخاب نیست.
   const blankMode = modeSelect?.querySelector('option[value=""]');
   if (blankMode) blankMode.disabled = on;
 
@@ -557,9 +557,9 @@ function cardModel(template) {
       ...state.qso,
       dateUTC: when.date ? when.date.replace(/-/g, '/') : '',
       timeUTC: when.time || '',
-      // بی سیم 446 باند نیست، مجموعه ای از کانال ها روی یک شبکه است؛ برچسب
+      // بی سیم 443MHz باند نیست، مجموعه ای از کانال ها روی یک شبکه است؛ برچسب
       // باند و مود به همان شکل خوانا درمی آید.
-      band: isPmr ? 'بی سیم 446' : state.qso.band,
+      band: isPmr ? 'بی سیم 443MHz' : state.qso.band,
       mode: isPmr
         ? `${state.qso.network || 'شریان'} · CH ${toPersianDigits(state.qso.channel || '1')}`
         : state.qso.mode,
