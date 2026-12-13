@@ -1065,6 +1065,11 @@ select.input option {
   margin-top: 12px;
 }
 
+.control {
+  /* حداقل عرض خودکار grid item نباید مانع اسکرول افقی تم ها شود. */
+  min-width: 0;
+}
+
 .control__label {
   display: block;
   margin-bottom: 6px;
@@ -1072,7 +1077,7 @@ select.input option {
   color: var(--ink-3);
 }
 
-/* ردیف تم ها شش دکمه دارد؛ در چند خط می پیچد و هر دکمه جای کافی دارد. */
+/* تم ها در یک ردیف می ماند و اگر جا نشد به صورت افقی اسکرول می شود. */
 .seg {
   display: flex;
   gap: 3px;
@@ -1082,16 +1087,27 @@ select.input option {
   background: rgba(255, 255, 255, 0.03);
 }
 
-.seg--wrap {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
-  gap: 4px;
+.seg--scroll {
+  /* grid itemی است؛ بدون min-width:0 کوچکتر از محتوایش نمی شود و اسکرول نمیکند. */
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 3px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
-.seg--wrap .seg__btn {
-  min-width: 0;
-  padding: 0 8px;
+.seg--scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.seg--scroll .seg__btn {
+  flex: 0 0 auto;
+  min-width: 82px;
+  padding: 0 10px;
   white-space: nowrap;
+  scroll-snap-align: start;
 }
 
 .seg__btn {

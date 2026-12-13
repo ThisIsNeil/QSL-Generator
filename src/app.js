@@ -213,13 +213,17 @@ function syncPmrFields() {
   if (!pmr) return;
   const on = state.qso.band === 'pmr';
   const previousBand = state.lastPmrBand;
+  const modeSelect = $('q-mode');
+  // در بی سیم 446 مود باید مشخص باشد؛ گزینهٔ «-» قابل انتخاب نیست.
+  const blankMode = modeSelect?.querySelector('option[value=""]');
+  if (blankMode) blankMode.disabled = on;
+
   pmr.hidden = !on;
   state.lastPmrBand = state.qso.band;
   if (!on) return;
 
   // فقط لحظهٔ ورود به PMR پیش فرض FM می گذاریم؛ بعد از آن مود دست کاربر است.
   if (previousBand !== 'pmr' || state.qso.mode === '') {
-    const modeSelect = $('q-mode');
     if (modeSelect) {
       modeSelect.value = 'FM';
       state.qso.mode = 'FM';

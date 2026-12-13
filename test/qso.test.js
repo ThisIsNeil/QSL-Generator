@@ -26,8 +26,15 @@ test('normalizeCallsign: internal whitespace is removed, not collapsed', () => {
   assert.equal(normalizeCallsign('  ep2   x  '), 'EP2X');
 });
 
-test('normalizeCallsign: rejects non-Latin and illegal characters', () => {
-  assert.equal(normalizeCallsign('سلام'), '');
+test('normalizeCallsign: accepts Persian callsigns', () => {
+  assert.equal(normalizeCallsign(' ep2x/پ '), 'EP2X/پ');
+  assert.equal(normalizeCallsign('پ2گ'), 'پ2گ');
+  assert.equal(normalizeCallsign('سلام'), 'سلام');
+  assert.equal(normalizeCallsign('ع۲fx'), 'ع۲FX');
+  assert.equal(normalizeCallsign('پ\u200Cگ'), 'پگ');
+});
+
+test('normalizeCallsign: rejects illegal characters', () => {
   assert.equal(normalizeCallsign('EP2X!'), '');
   assert.equal(normalizeCallsign('EP2X@HOME'), '');
   assert.equal(normalizeCallsign('///'), '');

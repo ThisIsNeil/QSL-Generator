@@ -121,6 +121,11 @@ const faTxt = (x, y, str, o) => txt(x, y, str, { ...o, rtl: true });
 // Latin run, direction ltr.
 const ltrTxt = (x, y, str, o) => txt(x, y, str, { ...o, rtl: false });
 
+// کال ساین می تواند فارسی باشد؛ جهت متن بر اساس خود متن تعیین می شود.
+const FA_RUN = /[\u0621-\u064A\u067E\u0686\u0698\u06AF]/;
+const callTxt = (x, y, str, o) =>
+  (FA_RUN.test(String(str || '')) ? faTxt : ltrTxt)(x, y, str, o);
+
 // Crude width estimator used only to truncate runaway user text.
 function clipText(str, maxW, size, mono) {
   const s = String(str == null ? '' : str);
@@ -371,7 +376,7 @@ function stationBlock(o) {
 
   const call = st && st.callsign ? st.callsign : '—';
   out.push(
-    ltrTxt(x, yCall, clipText(call, w, type.call, true), {
+    callTxt(x, yCall, clipText(call, w, type.call, true), {
       side,
       size: type.call,
       fill: tk.ink,
@@ -590,7 +595,7 @@ function mapPanel(o) {
         `<rect x="${r(box.x)}" y="${r(box.y)}" width="${r(tw)}" height="${r(th)}" rx="2" fill="${tk.plate}" stroke="${tk.plateStroke}" stroke-width="1"/>`
       );
       out.push(
-        ltrTxt(box.x + tw / 2, box.y + th * 0.7, label, {
+        callTxt(box.x + tw / 2, box.y + th * 0.7, label, {
           size: type.marker,
           fill: tk.ink,
           tracking: '0.1em',

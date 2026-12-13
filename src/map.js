@@ -653,6 +653,10 @@ function applyThemeVars(map, lookId) {
 function markerElement(callsign) {
   const element = document.createElement('div');
   element.className = 'qsl-map-marker';
+  // کال ساین فارسی هم پذیرفته است؛ جهت برچسب را از خود متن می گیریم.
+  element.style.direction = /[\u0621-\u064A\u067E\u0686\u0698\u06AF]/.test(callsign || '')
+    ? 'rtl'
+    : 'ltr';
 
   const dot = document.createElement('span');
   dot.className = 'qsl-map-marker__dot';

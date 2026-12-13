@@ -60,18 +60,21 @@ function modeKind(mode) {
 /**
  * Normalize a callsign for storage/display.
  *
- * Rule: remove all whitespace (including internal), uppercase, and allow only
- * A-Z, 0-9, '/' and '-'. Portable suffixes such as 'EP2X/P' survive intact.
- * Whitespace is removed rather than collapsed because operators routinely type
- * 'ep2 x' when they mean 'EP2X'. Anything that still contains a character
- * outside the allowed set, or has no letter/digit at all, returns ''.
+ * Rule: remove all whitespace and ZWNJ, uppercase Latin letters, and allow
+ * A-Z, 0-9, '/', '-' plus Persian/Arabic letters and digits. Portable suffixes
+ * such as 'EP2X/P' survive intact, and a Persian callsign such as 'پ2گ' is kept.
+ * Anything outside the allowed set, or with no letter/digit at all, returns ''.
  */
+const CALL_LETTERS = 'A-Z0-9\\u0621-\\u064A\\u067E\\u0686\\u0698\\u06AF\\u0660-\\u0669\\u06F0-\\u06F9';
+const CALL_ALLOWED = new RegExp(`^[${CALL_LETTERS}/-]+$`);
+const CALL_HAS_LETTER = new RegExp(`[${CALL_LETTERS}]`);
+
 export function normalizeCallsign(s) {
   if (typeof s !== 'string') return '';
-  const compact = s.replace(/\s+/g, '').toUpperCase();
+  const compact = s.replace(/[\s\u200C]/g, '').toUpperCase();
   if (!compact) return '';
-  if (!/^[A-Z0-9/-]+$/.test(compact)) return '';
-  if (!/[A-Z0-9]/.test(compact)) return '';
+  if (!CALL_ALLOWED.test(compact)) return '';
+  if (!CALL_HAS_LETTER.test(compact)) return '';
   return compact;
 }
 

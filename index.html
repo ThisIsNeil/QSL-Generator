@@ -246,12 +246,13 @@
                 <div class="field">
                   <label class="field__label" for="q-band">باند</label>
                   <select class="input input--mono" id="q-band" name="qso.band">
+                    <option value="" selected>-</option>
+                    <option value="pmr">بی سیم 446</option>
                     <option value="160m">160m</option>
                     <option value="80m">80m</option>
                     <option value="60m">60m</option>
                     <option value="40m">40m</option>
                     <option value="30m">30m</option>
-                    <option value="" selected>-</option>
                     <option value="20m">20m</option>
                     <option value="17m">17m</option>
                     <option value="15m">15m</option>
@@ -261,7 +262,6 @@
                     <option value="2m">2m</option>
                     <option value="70cm">70cm</option>
                     <option value="23cm">23cm</option>
-                    <option value="pmr">بی سیم 446</option>
                   </select>
                 </div>
                 <div class="field">
@@ -340,7 +340,7 @@
           <div class="controls">
             <div class="control">
               <span class="control__label">تم کارت</span>
-              <div class="seg seg--wrap" role="group" aria-label="تم کارت">
+              <div class="seg seg--scroll" role="group" aria-label="تم کارت">
                 <button class="seg__btn is-active" id="theme-night-gold" data-theme="night-gold" type="button" aria-pressed="true">شب و طلا</button>
                 <button class="seg__btn" id="theme-paper" data-theme="paper" type="button" aria-pressed="false">کاغذ</button>
                 <button class="seg__btn" id="theme-sade" data-theme="sade" type="button" aria-pressed="false">ساده</button>
