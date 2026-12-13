@@ -557,10 +557,10 @@ function cardModel(template) {
       ...state.qso,
       dateUTC: when.date ? when.date.replace(/-/g, '/') : '',
       timeUTC: when.time || '',
-      // بی سیم 443MHz باند نیست، مجموعه ای از کانال ها روی یک شبکه است؛ برچسب
-      // باند و مود به همان شکل خوانا درمی آید. اجرای لاتین با LRI/PDI ایزوله
-      // می شود تا «443MHz» در متن راست به چپ تکه تکه نشود.
-      band: isPmr ? 'بی سیم \u2066443MHz\u2069' : state.qso.band,
+      // بی سیم 443MHz باند نیست، مجموعه ای از کانال ها روی یک شبکه است. عدد و
+      // واحد با LRI/PDI ایزوله می شوند تا در متن جابه جا نشوند و «بیسیم» سمت
+      // چپ بماند.
+      band: isPmr ? 'بیسیم \u2066443MHz\u2069' : state.qso.band,
       mode: isPmr
         ? `${state.qso.network || 'شریان'} · CH ${toPersianDigits(state.qso.channel || '1')}`
         : state.qso.mode,
