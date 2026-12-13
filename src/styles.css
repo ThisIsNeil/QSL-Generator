@@ -1098,6 +1098,17 @@ select.input option {
   scroll-padding-inline: 3px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  /* لبه ها محو می شوند تا معلوم باشد محتوای بیشتری در دو طرف هست. */
+  mask-image: linear-gradient(to left, #000 0, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, #000 0, #000 calc(100% - 22px), transparent 100%);
+  cursor: grab;
+}
+
+.seg--scroll.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  mask-image: none;
+  -webkit-mask-image: none;
 }
 
 .seg--scroll::-webkit-scrollbar {

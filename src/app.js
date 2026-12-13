@@ -214,16 +214,16 @@ function syncPmrFields() {
   const on = state.qso.band === 'pmr';
   const previousBand = state.lastPmrBand;
   const modeSelect = $('q-mode');
-  // در بی سیم 443MHz مود باید مشخص باشد؛ گزینهٔ «-» قابل انتخاب نیست.
+  // گزینهٔ «-» همیشه قابل انتخاب است؛ فقط هنگام ورود به بی سیم پیش فرض FM است.
   const blankMode = modeSelect?.querySelector('option[value=""]');
-  if (blankMode) blankMode.disabled = on;
+  if (blankMode) blankMode.disabled = false;
 
   pmr.hidden = !on;
   state.lastPmrBand = state.qso.band;
   if (!on) return;
 
   // فقط لحظهٔ ورود به PMR پیش فرض FM می گذاریم؛ بعد از آن مود دست کاربر است.
-  if (previousBand !== 'pmr' || state.qso.mode === '') {
+  if (previousBand !== 'pmr') {
     if (modeSelect) {
       modeSelect.value = 'FM';
       state.qso.mode = 'FM';
@@ -558,8 +558,9 @@ function cardModel(template) {
       dateUTC: when.date ? when.date.replace(/-/g, '/') : '',
       timeUTC: when.time || '',
       // بی سیم 443MHz باند نیست، مجموعه ای از کانال ها روی یک شبکه است؛ برچسب
-      // باند و مود به همان شکل خوانا درمی آید.
-      band: isPmr ? 'بی سیم 443MHz' : state.qso.band,
+      // باند و مود به همان شکل خوانا درمی آید. اجرای لاتین با LRI/PDI ایزوله
+      // می شود تا «443MHz» در متن راست به چپ تکه تکه نشود.
+      band: isPmr ? 'بی سیم \u2066443MHz\u2069' : state.qso.band,
       mode: isPmr
         ? `${state.qso.network || 'شریان'} · CH ${toPersianDigits(state.qso.channel || '1')}`
         : state.qso.mode,
@@ -1032,6 +1033,72 @@ async function selectLook(lookId, { pin = false, silent = false } = {}) {
   }
 }
 
+/**
+ * ردیف های افقی (تم کارت و استایل نقشه) با کشیدن ماوس و چرخ ماوس هم اسکرول می شوند،
+ * نه فقط با لمس؛ وگرنه روی دسکتاپ دکمه های بیرون از کادر دسترسی ندارند.
+ */
+function wireScrollRows() {
+  document.querySelectorAll('.seg--scroll, .seg--looks').forEach((row) => {
+    row.addEventListener(
+      'wheel',
+      (event) => {
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+        if (row.scrollWidth - row.clientWidth <= 0) return;
+        const rtl = getComputedStyle(row).direction === 'rtl';
+        const next = row.scrollLeft + (rtl ? -event.deltaY : event.deltaY);
+        if (next === row.scrollLeft) return;
+        event.preventDefault();
+        row.scrollLeft = next;
+      },
+      { passive: false },
+    );
+
+    let startX = 0;
+    let startLeft = 0;
+    let dragging = false;
+    let moved = false;
+
+    row.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch' || event.button !== 0) return;
+      startX = event.clientX;
+      startLeft = row.scrollLeft;
+      dragging = true;
+      moved = false;
+    });
+
+    row.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      if (!moved) {
+        if (Math.abs(dx) < 6) return;
+        moved = true;
+        row.classList.add('is-dragging');
+        row.setPointerCapture?.(event.pointerId);
+      }
+      row.scrollLeft = startLeft - dx;
+    });
+
+    const endDrag = () => {
+      dragging = false;
+      row.classList.remove('is-dragging');
+    };
+    row.addEventListener('pointerup', endDrag);
+    row.addEventListener('pointercancel', endDrag);
+
+    // بعد از کشیدن، کلیک نباید دکمه ای را انتخاب کند.
+    row.addEventListener(
+      'click',
+      (event) => {
+        if (!moved) return;
+        moved = false;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      true,
+    );
+  });
+}
+
 function wireUI() {
   const tabs = Array.from(document.querySelectorAll('.tab'));
   tabs.forEach((tab) => {
@@ -1064,6 +1131,7 @@ function wireUI() {
 
   wireLocation();
   wireSearch();
+  wireScrollRows();
 
   const streetToggle = $('opt-street-names');
   if (streetToggle) {
