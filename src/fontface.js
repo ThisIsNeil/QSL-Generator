@@ -4,9 +4,10 @@
  */
 
 const FONT_FILES = {
-  regular: 'regular',
-  medium: 'medium',
-  bold: 'bold',
+  // نام فایل ها روی دیسک با حرف بزرگ اند؛ Cloudflare به بزرگ/کوچکی حساس است.
+  regular: 'Regular',
+  medium: 'Medium',
+  bold: 'Bold',
 };
 
 let cache = null;

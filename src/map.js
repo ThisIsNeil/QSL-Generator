@@ -1,8 +1,11 @@
 /**
  * map.js — نقشه MapLibre برای کارت QSL.
  *
- * MapLibre GL JS از CDN، نسخه پین شده 6.21.0، همان فایل ESM خود پکیج:
- *   https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs
+ * MapLibre GL JS نسخه پین شده 6.21.0، self-host در src/vendor/:
+ *   maplibre-gl.mjs + maplibre-gl-worker.mjs + maplibre-gl.css
+ * (دانلود از npm: dist پکیج maplibre-gl). CDN (مثلا jsDelivr) روی برخی
+ * شبکه ها از جمله ایران در دسترس نیست، پس کتابخانه باید از خود سایت سرو
+ * شود؛ worker خودش را از کنار mjs با import.meta.url پیدا می کند.
  * این بیلد default export ندارد، پس namespace import می شود.
  * بدون package.json، بدون build step.
  *
@@ -28,13 +31,15 @@ import {
 
 export { LOOKS, defaultLookId };
 
-/** نسخه پین شده MapLibre؛ همین در index.html هم باید استفاده شود. */
+/** نسخه پین شده MapLibre؛ src/vendor همین نسخه را دارد. */
 export const MAPLIBRE_VERSION = '6.21.0';
+
+/** مسیرهای کتابخانه self-host؛ نسبت به این فایل حل می شوند تا زیر هر مسیری کار کنند. */
+const VENDOR_BASE = new URL('./vendor/', import.meta.url);
+const LIB_CSS_URL = new URL('maplibre-gl.css', VENDOR_BASE).href;
 
 /** کد خطای type شده برای حالتی که WebGL بالا نمی آید یا نقشه ساخته نمی شود. */
 export const MAP_UNAVAILABLE = 'MAP_UNAVAILABLE';
-
-const LIB_CSS_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css`;
 
 /** خط اعتبارنامه پیش فرض وقتی استایل خودش attribution ندارد (OpenFreeMap اینطور است). */
 const DEFAULT_ATTRIBUTION = '© OpenStreetMap contributors · OpenFreeMap © OpenMapTiles';
@@ -74,7 +79,7 @@ export class MapUnavailableError extends Error {
  * حتی قبل از اجرا نشود. با ایمپورت پویا، ثابت ها و LOOKS بدون کتابخانه هم
  * در دسترس اند و خطا قابل تشخیص است.
  */
-const MAPLIBRE_ESM_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.mjs`;
+const MAPLIBRE_ESM_URL = new URL('maplibre-gl.mjs', VENDOR_BASE).href;
 let maplibregl = null;
 let libPromise = null;
 
@@ -299,8 +304,10 @@ const MARKER_CSS = `
 function ensureVisualCss() {
   if (typeof document === 'undefined' || !document.head) return;
 
-  // بدون CSS رسمی، مارکرهای HTML جای درست نمی نشینند.
-  if (!document.querySelector(`link[href="${LIB_CSS_URL}"]`)) {
+  // بدون CSS رسمی، مارکرهای HTML جای درست نمی نشینند. لینک head در
+  // index.html هم هست و زودتر لود می‌شود؛ با پسوند چک می‌کنیم تا تکراری
+  // اضافه نشود (href در HTML نسبی است ولی LIB_CSS_URL مطلق).
+  if (!document.querySelector('link[href$="vendor/maplibre-gl.css"]')) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = LIB_CSS_URL;
@@ -429,19 +436,19 @@ function lineFeature(path) {
   };
 }
 
-function pointFeatures(path, stations) {
+function pointFeatures(path, stations, showLabels = true) {
   return {
     type: 'FeatureCollection',
     features: [
       {
         type: 'Feature',
         geometry: { type: 'Point', coordinates: path[0] },
-        properties: { callsign: stations.a.callsign || '', role: 'a' }
+        properties: { callsign: markerLabelText('a', stations.a.callsign, showLabels), role: 'a' }
       },
       {
         type: 'Feature',
         geometry: { type: 'Point', coordinates: path[path.length - 1] },
-        properties: { callsign: stations.b.callsign || '', role: 'b' }
+        properties: { callsign: markerLabelText('b', stations.b.callsign, showLabels), role: 'b' }
       }
     ]
   };
@@ -597,7 +604,7 @@ function applyStationLayers(map, st, { labels = false } = {}) {
 
   if (!labels || !Array.isArray(path) || path.length < 2 || !st.a || !st.b) return;
 
-  const pointData = pointFeatures(path, st);
+  const pointData = pointFeatures(path, st, st.showStationLabels !== false);
 
   if (map.getSource(POINT_SOURCE)) {
     map.getSource(POINT_SOURCE).setData(pointData);
@@ -650,11 +657,20 @@ function applyThemeVars(map, lookId) {
   container.style.setProperty('--qsl-halo', halo);
 }
 
-function markerElement(callsign) {
+/** متن برچسب مارکر: پیش‌فرض S فرستنده و R گیرنده؛ کال‌ساین اگر باشد جایش را می‌گیرد. */
+function markerLabelText(key, callsign, showLabels) {
+  const call = (callsign || '').trim();
+  if (call) return call;
+  if (!showLabels) return '';
+  return key === 'a' ? 'S' : 'R';
+}
+
+function markerElement(callsign, key = 'a', showLabels = true) {
   const element = document.createElement('div');
   element.className = 'qsl-map-marker';
+  const label = markerLabelText(key, callsign, showLabels);
   // کال ساین فارسی هم پذیرفته است؛ جهت برچسب را از خود متن می گیریم.
-  element.style.direction = /[\u0621-\u064A\u067E\u0686\u0698\u06AF]/.test(callsign || '')
+  element.style.direction = /[\u0621-\u064A\u067E\u0686\u0698\u06AF]/.test(label)
     ? 'rtl'
     : 'ltr';
 
@@ -663,13 +679,13 @@ function markerElement(callsign) {
 
   const call = document.createElement('span');
   call.className = 'qsl-map-marker__call';
-  call.textContent = callsign || '';
+  call.textContent = label;
 
   // مثل کارت (src/card/template.js): برچسب بالای نقطه و نقطه دقیقاً روی
   // مختصات. ترتیب DOM در ستون flex تعیین می کند کدام بالاست.
   element.append(call, dot);
   element.setAttribute('role', 'img');
-  element.setAttribute('aria-label', callsign || 'station');
+  element.setAttribute('aria-label', label || 'station');
   return element;
 }
 
@@ -690,12 +706,12 @@ function syncMarkers(map, st) {
     if (existing) {
       existing.setLngLat([station.lon, station.lat]);
       const call = existing.getElement().querySelector('.qsl-map-marker__call');
-      if (call) call.textContent = station.callsign || '';
+      if (call) call.textContent = markerLabelText(key, station.callsign, st.showStationLabels !== false);
       continue;
     }
 
     const marker = new maplibregl.Marker({
-      element: markerElement(station.callsign),
+      element: markerElement(station.callsign, key, st.showStationLabels !== false),
       // anchor=bottom یعنی لبه پایین المان (پایین نقطه آخر) روی نقطه است؛
       // نیم قطر نقطه را پایین می آوریم تا مرکز نقطه دقیقاً روی مختصات بنشیند
       // و برچسب بالای آن بماند.
@@ -730,14 +746,15 @@ function syncMarkers(map, st) {
 export async function createMap({ container, lookId, center, zoom } = {}) {
   if (!container) throw new TypeError('createMap: container is required');
 
-  // قبل از هر استفاده از maplibregl (supported، Map، Marker، ...) کتابخانه
-  // بارگذاری شود؛ شکست آن MapUnavailableError با code === MAP_UNAVAILABLE است.
-  await ensureLib();
+  const look = lookById(lookId);
+
+  // کتابخانه و استایل مستقل از هم دانلود می‌شوند؛ سریال گرفتنشان روی شبکه
+  // کند (موبایل/ایران) چند ثانیه به ظاهر شدن نقشه اضافه می‌کرد.
+  const [, styleResult] = await Promise.all([ensureLib(), loadLookStyle(look)]);
   assertWebGLUsable();
   ensureVisualCss();
 
-  const look = lookById(lookId);
-  const { style, url, fellBack } = await loadLookStyle(look);
+  const { style, url, fellBack } = styleResult;
 
   let map;
   try {
@@ -748,6 +765,8 @@ export async function createMap({ container, lookId, center, zoom } = {}) {
       zoom: typeof zoom === 'number' && Number.isFinite(zoom) ? zoom : DEFAULT_ZOOM,
       minZoom: 1,
       maxZoom: 18,
+      // کاشی‌ها بی‌درنگ دیده شوند؛ fade پیش‌فرض ۳۰۰ms نقشه را کندتر نشان می‌دهد.
+      fadeDuration: 0,
       attributionControl: { compact: true }
     });
   } catch (error) {
@@ -765,6 +784,7 @@ export async function createMap({ container, lookId, center, zoom } = {}) {
     a: null,
     b: null,
     path: null,
+    showStationLabels: true,
     markers: { a: null, b: null },
     queue: Promise.resolve()
   };
@@ -1119,6 +1139,7 @@ function createSnapshotSlot(ratio, size, st) {
     a: null,
     b: null,
     path: null,
+    showStationLabels: true,
     markers: { a: null, b: null },
     queue: Promise.resolve()
   };
@@ -1233,6 +1254,7 @@ async function snapshotMapInternal(map, { width, height, bounds, pixelRatio } = 
     tempState.a = st.a;
     tempState.b = st.b;
     tempState.path = st.path;
+    tempState.showStationLabels = st.showStationLabels !== false;
 
     if (camera) {
       temp.jumpTo({ center: camera.center, zoom: camera.zoom, bearing: 0, pitch: 0 });
@@ -1407,6 +1429,15 @@ export function focusPoint(map, lat, lon, zoom = 11) {
   } catch {
     map.jumpTo({ center: [lon, lat], zoom, bearing: 0, pitch: 0 });
   }
+}
+
+/** مشخص‌کردن ایستگاه‌ها روی نقشه: پیشوند A/B کنار برچسب مارکرها و لیبل عکس کارت. */
+export function setStationLabelsVisible(map, on) {
+  if (!map) return;
+  const st = state.get(map);
+  if (!st) return;
+  st.showStationLabels = on !== false;
+  syncMarkers(map, st);
 }
 
 /** نام معابر: روی نقشه زنده و در خروجی کارت، هر دو. */

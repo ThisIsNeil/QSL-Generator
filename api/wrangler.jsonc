@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "qsl-api",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-01",
+  "routes": [
+    {
+      "pattern": "ep5drb.ir/qsl/api/*",
+      "zone_id": "4cf872ef1f73c0794fb835153ecdc663"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "QSL_FILES",
+      "id": "5f333803324f4162a230fbd6065bce7b"
+    }
+  ]
+}

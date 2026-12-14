@@ -1197,8 +1197,10 @@ select.input option {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  z-index: 60;
+  /* بالا، نه پایین: پایین صفحه زیر نوار/ورودی خود تلگرام و شیت ذخیره
+     پنهان می شد و کاربر بازخورد عملیات را نمی دید. */
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  z-index: 10000; /* بالای شیت ذخیره (9999) تا پیام ها همیشه دیده شوند */
   max-width: min(90vw, 420px);
   padding: 10px 16px;
   border: 1px solid var(--line);
@@ -1206,9 +1208,10 @@ select.input option {
   background: #111a26;
   color: var(--ink);
   font-size: 13px;
+  text-align: center;
   box-shadow: 0 18px 40px -18px #000;
   opacity: 0;
-  transform: translate(-50%, 10px);
+  transform: translate(-50%, -10px);
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
 }

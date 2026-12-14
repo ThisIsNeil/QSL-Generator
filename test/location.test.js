@@ -189,3 +189,99 @@ test('currentPosition: a silent geolocation alone honours a small timeout', asyn
   const elapsed = Date.now() - started;
   assert.ok(elapsed < timeoutMs + 400, `expected ~${timeoutMs}ms, waited ${elapsed}ms`);
 });
+
+test('locationSupport: Telegram clients below 8.0 are reported unsupported', () => {
+  globalThis.Telegram = {
+    WebApp: {
+      version: '7.9',
+      LocationManager: {
+        init(callback) { callback?.(); },
+        getLocation(callback) { callback({ latitude: 1, longitude: 2 }); },
+      },
+    },
+  };
+  assert.equal(locationSupport().telegram, false);
+});
+
+test('currentPosition: already-inited Telegram manager skips init callback wait', async () => {
+  const manager = {
+    isInited: true,
+    isLocationAvailable: true,
+    isAccessRequested: true,
+    isAccessGranted: true,
+    init() {
+      // Real shim: when already inited, the callback is never invoked.
+    },
+    getLocation(callback) {
+      callback({ latitude: 35.7, longitude: 51.4, horizontal_accuracy: 25 });
+    },
+  };
+  stubTelegram(manager);
+
+  const fix = await currentPosition({ timeoutMs: 500 });
+  assert.equal(fix.source, 'telegram');
+  assert.equal(fix.lat, 35.7);
+  assert.equal(fix.accuracy, 25);
+});
+
+test('currentPosition: Telegram getLocation may use (null, data) callback form', async () => {
+  stubTelegram({
+    isInited: false,
+    isLocationAvailable: true,
+    isAccessGranted: true,
+    init(callback) { this.isInited = true; callback(); },
+    getLocation(callback) {
+      callback(null, { latitude: 36.26, longitude: 59.61, horizontal_accuracy: 40 });
+    },
+  });
+
+  const fix = await currentPosition({ timeoutMs: 500 });
+  assert.equal(fix.source, 'telegram');
+  assert.equal(fix.lat, 36.26);
+  assert.equal(fix.accuracy, 40);
+});
+
+test('currentPosition: unavailable Telegram location fails fast to geolocation', async () => {
+  let getLocationCalled = false;
+  stubTelegram({
+    isInited: false,
+    isLocationAvailable: false,
+    isAccessRequested: false,
+    isAccessGranted: false,
+    init(callback) { this.isInited = true; callback(); },
+    getLocation(callback) {
+      getLocationCalled = true;
+      callback({ latitude: 1, longitude: 2 });
+    },
+  });
+  stubGeolocation({
+    getCurrentPosition(success) {
+      success({ coords: { latitude: 35.6892, longitude: 51.389, accuracy: 90 } });
+    },
+  });
+
+  const fix = await currentPosition({ timeoutMs: 1000 });
+  assert.equal(fix.source, 'geolocation');
+  assert.equal(fix.lat, 35.6892);
+  assert.equal(getLocationCalled, false);
+});
+
+test('currentPosition: browser asks low accuracy first, then retries high on timeout', async () => {
+  const seenOptions = [];
+  stubGeolocation({
+    getCurrentPosition(success, error, options) {
+      seenOptions.push(options);
+      if (seenOptions.length === 1) {
+        error({ code: 3, message: 'timeout stub' });
+      } else {
+        success({ coords: { latitude: 34.64, longitude: 50.88, accuracy: 15 } });
+      }
+    },
+  });
+
+  const fix = await currentPosition({ timeoutMs: 2000 });
+  assert.equal(fix.source, 'geolocation');
+  assert.equal(fix.lat, 34.64);
+  assert.equal(seenOptions[0].enableHighAccuracy, false);
+  assert.equal(seenOptions[1].enableHighAccuracy, true);
+});

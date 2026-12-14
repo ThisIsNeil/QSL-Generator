@@ -88,6 +88,35 @@ test('valid coordinates still draw both markers', () => {
   assert.equal((svg.match(/<circle cx=/g) || []).length, 4);
 });
 
+test('station labels on the card map default to S/R and yield to callsigns', () => {
+  const coords = {
+    a: { callsign: 'EP1A', lat: 35.6892, lon: 51.389 },
+    b: { callsign: 'EP2B', lat: 36.2605, lon: 59.6168 },
+  };
+
+  const withCalls = buildCardSvg({ ...coords, showStationLabels: true });
+  assert.ok(withCalls.includes('>EP1A</text>'), 'callsign replaces the S badge');
+  assert.ok(withCalls.includes('>EP2B</text>'), 'callsign replaces the R badge');
+  assert.ok(!withCalls.includes('S · EP1A'), 'no S prefix next to a callsign');
+  assert.ok(!withCalls.includes('R · EP2B'), 'no R prefix next to a callsign');
+
+  const noCall = buildCardSvg({
+    a: { lat: 35.6892, lon: 51.389 },
+    // شیراز: نقطه جنوبی که قبلا چیپش زیر صفحه فاصله گم می‌شد.
+    b: { lat: 29.5918, lon: 52.5837 },
+    showStationLabels: true,
+  });
+  assert.ok(noCall.includes('>S</text>'), 'sender badge S shows without a callsign');
+  assert.ok(noCall.includes('>R</text>'), 'receiver badge R shows without a callsign');
+
+  const off = buildCardSvg({
+    a: { lat: 35.6892, lon: 51.389 },
+    b: { lat: 36.2605, lon: 59.6168 },
+    showStationLabels: false,
+  });
+  assert.ok(!off.includes('>S</text>'), 'disabled labels draw no badge chip');
+});
+
 test('band and mode ledger values use Persian digits', () => {
   const svg = buildCardSvg({ qso: { band: '40m', mode: 'ft8' } });
   assert.ok(svg.includes('>۴۰m</text>'));

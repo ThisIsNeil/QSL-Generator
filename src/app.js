@@ -19,6 +19,7 @@ import {
   resizeMap,
   focusPoint,
   setStreetNames,
+  setStationLabelsVisible,
   currentLookId,
   attributionHtml,
   LOOKS,
@@ -28,7 +29,7 @@ import {
 import { buildCardSvg, mapFit, FORMATS } from './card/template.js';
 import { THEMES, PRINT_BASE } from './card/themes.js';
 import { loadFontFaceCss } from './fontface.js';
-import { svgToPng, saveBlob } from './raster.js';
+import { svgToPng, saveBlob } from './raster.js?v=5';
 import { loadState, saveState, clearState } from './store.js';
 
 const OTHER = { a: 'b', b: 'a' };
@@ -47,6 +48,7 @@ const state = {
   fontCss: '',
   map: null,
   showStreetNames: true,
+  showStationLabels: true,
   distanceKm: null,
   a: emptyStation(),
   b: emptyStation(),
@@ -80,13 +82,13 @@ const el = {
 // ---------------------------------------------------------------------------
 
 let toastTimer = null;
-function toast(message, tone = 'info') {
+function toast(message, tone = 'info', duration = 3200) {
   if (!el.toast) return;
   el.toast.textContent = message;
   el.toast.dataset.tone = tone;
   el.toast.classList.add('is-on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove('is-on'), 3200);
+  toastTimer = setTimeout(() => el.toast.classList.remove('is-on'), duration);
 }
 
 function setActiveTab(name) {
@@ -261,6 +263,7 @@ function cardPayload() {
     lookPinned: state.lookPinned,
     template: state.template,
     showStreetNames: state.showStreetNames,
+    showStationLabels: state.showStationLabels,
     a: station(state.a),
     b: station(state.b),
     qso: {
@@ -363,6 +366,8 @@ function sanitizeState(raw) {
     template: cleanTemplate(src.template, state.template),
     showStreetNames:
       typeof src.showStreetNames === 'boolean' ? src.showStreetNames : state.showStreetNames,
+    showStationLabels:
+      typeof src.showStationLabels === 'boolean' ? src.showStationLabels : state.showStationLabels,
     a: cleanStation(src.a),
     b: cleanStation(src.b),
     qso: {
@@ -386,6 +391,7 @@ function applyRestored(clean) {
   state.qso = { ...state.qso, ...clean.qso };
   state.template = clean.template;
   state.showStreetNames = clean.showStreetNames;
+  state.showStationLabels = clean.showStationLabels;
   // قبل از selectLook می آید تا تمی که کاربر صریحاً انتخاب کرده عوض نشود.
   state.themePinned = clean.themePinned;
   state.lookPinned = clean.lookPinned;
@@ -417,11 +423,14 @@ async function restoreCard() {
   fillInitialForm();
   const streetToggle = $('opt-street-names');
   if (streetToggle) streetToggle.checked = state.showStreetNames;
+  const stationToggle = $('opt-station-labels');
+  if (stationToggle) stationToggle.checked = state.showStationLabels;
 
   pushStations();
   updateDerived();
   setActivePicker(state.active);
   setStreetNames(state.map, state.showStreetNames);
+  setStationLabelsVisible(state.map, state.showStationLabels);
   schedulePreview(120);
 
   const aReady = hasPoint(state.a);
@@ -490,6 +499,7 @@ async function resetCard() {
   state.themePinned = false;
   state.lastPmrBand = null;
   state.showStreetNames = true;
+  state.showStationLabels = true;
 
   // رندر در پرواز نباید بعد از پاک شدن، کارت قدیمی را دوباره روی صفحه بگذارد.
   previewToken += 1;
@@ -507,6 +517,7 @@ async function resetCard() {
     }
   }
   setStreetNames(state.map, true);
+  setStationLabelsVisible(state.map, true);
   setPressed(lookButtons(), 'look', state.lookId);
   setPressed(themeButtons(), 'theme', state.theme);
   setPressed(tplButtons(), 'template', state.template);
@@ -514,6 +525,8 @@ async function resetCard() {
 
   const streetToggle = $('opt-street-names');
   if (streetToggle) streetToggle.checked = true;
+  const stationToggle = $('opt-station-labels');
+  if (stationToggle) stationToggle.checked = true;
 
   fillInitialForm();
   pushStations();
@@ -568,6 +581,7 @@ function cardModel(template) {
     theme: state.theme,
     template,
     distanceKm: state.distanceKm,
+    showStationLabels: state.showStationLabels,
   };
 }
 
@@ -581,6 +595,7 @@ async function mapImageFor(template, fit, pixelRatio) {
     appliedLook,
     pixelRatio,
     state.showStreetNames ? 'st' : 'nost',
+    state.showStationLabels ? 'sl' : 'nosl',
     state.a.lat, state.a.lon, state.a.callsign,
     state.b.lat, state.b.lon, state.b.callsign,
   ].join('|');
@@ -703,9 +718,22 @@ async function bootMap() {
     });
 
     setStreetNames(state.map, state.showStreetNames);
+    setStationLabelsVisible(state.map, state.showStationLabels);
 
-    // همان ابعاد پیش نمایش ۱۶:۹ را گرم می کنیم تا اولین عکس مجبور به resize نشود.
-    warmSnapshot(state.map, { width: 1920, height: 1080, pixelRatio: 1 }).catch(() => {});
+    // گرم‌کردن نقشه snapshot یک نقشه دوم ۱۹۲۰×۱۰۸۰ می‌سازد و اگر همین اولِ
+    // کار اجرا شود با نقشه اصلی روی دانلود کاشی و CPU می‌جنگد و هر دو کند
+    // می‌شوند. می‌گذاریم برای وقت خالی مرورگر بعد از idle شدن نقشه اصلی؛
+    // اولین پیش‌نمایش هم اگر زودتر رسید خودش اسلات را می‌سازد.
+    const warmUp = () => {
+      warmSnapshot(state.map, { width: 1920, height: 1080, pixelRatio: 1 }).catch(() => {});
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const scheduleWarm = () => requestIdleCallback(warmUp, { timeout: 5000 });
+      if (state.map.loaded?.()) scheduleWarm();
+      else state.map.once('idle', scheduleWarm);
+    } else {
+      setTimeout(warmUp, 3000);
+    }
   } catch (error) {
     console.error(error);
     const unavailable = error?.code === MAP_UNAVAILABLE || error?.message === MAP_UNAVAILABLE;
@@ -974,18 +1002,42 @@ async function exportCard(template, { share = false } = {}) {
 
   exporting = true;
   const label = share ? 'ارسال' : 'ذخیره';
-  toast('در حال ساخت کارت...');
+  // ساخت کارت/اسنپ‌شات نقشه چند ثانیه طول می کشد؛ پیام پیشرفت باید تا
+  // پایان عملیات (یا جایگزین شدن با پیام نتیجه) روی صفحه بماند.
+  toast('در حال ساخت کارت...', 'info', 30000);
 
   try {
     if (!state.fontCss) state.fontCss = await loadFontFaceCss();
 
-    const { blob } = await drawCard(template, 2);
+    // برای ارسال به تلگرام ۱ برابر کافی است و آپلود سریع‌تر و مطمئن‌تر
+    // می‌شود؛ تلگرام خودش عکس را فشرده می‌کند. ذخیره/چاپ ۲ برابر می‌ماند.
+    let { blob } = await drawCard(template, share ? 1 : 2);
+    if (!share && blob.size > 9 * 1024 * 1024) {
+      blob = (await drawCard(template, 1)).blob;
+    }
     const name = `QSL-${state.a.callsign || 'A'}-${state.b.callsign || 'B'}.png`;
+
+    // اگر قرار بود از یک مسیر دیگر (مثل ارسال به بات) ذخیره شود، شیت نشان نمی دهیم.
+    let sent = { ok: false, reason: '' };
+    if (share) sent = await sendCardToBot(blob, name);
+    if (sent.ok) {
+      // پیام موفق طولانی می ماند؛ کاربر معمولا به چت نگاه می کند و toast کوتاه را از دست می دهد.
+      toast('کارت در چت بات فرستاده شد؛ از همان جا فروارد کنید', 'info', 8000);
+      // Mini App بسته شود تا کاربر مستقیم چتِ بات و کارتِ رسیده را ببیند.
+      setTimeout(() => {
+        try {
+          window.Telegram?.WebApp?.close?.();
+        } catch (error) {
+          console.error('بستن Mini App ناموفق بود', error);
+        }
+      }, 3000);
+      return;
+    }
 
     await saveBlob(blob, name);
 
     if (share) {
-      toast('تصویر را نگه دار و برای مخاطب بفرست');
+      toast(sent.reason ? `ارسال خودکار نشد (${sent.reason})؛ تصویر ذخیره شد` : 'تصویر را نگه دار و برای مخاطب بفرست', sent.reason ? 'error' : 'info', 8000);
     } else {
       toast(`کارت ${label} شد`);
     }
@@ -995,6 +1047,54 @@ async function exportCard(template, { share = false } = {}) {
   } finally {
     exporting = false;
   }
+}
+
+/**
+ * کارت را به Worker می فرستد تا بات با sendPhoto آن را در چت کاربر بگذارد.
+ * خطای شبکه/سرور تا ۳ بار با مکث کوتاه دوباره تلاش می شود تا کاربر
+ * مجبور نباشد دکمه را چند بار بزند. خطای قطعی (احراز هویت، فرم، حجم)
+ * فوری برمی گردد. خارج تلگرام reason مناسب برمی گردد تا مسیر ذخیره
+ * فایل با پیام درست جایگزین شود.
+ */
+async function sendCardToBot(blob, name) {
+  const wa = window.Telegram?.WebApp;
+  if (!wa?.initData) return { ok: false, reason: 'خارج تلگرام' };
+
+  const MAX_ATTEMPTS = 3;
+  let lastReason = 'خطای شبکه';
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const fd = new FormData();
+      fd.append('photo', blob, name);
+      fd.append('initData', wa.initData);
+      const res = await fetch('/qsl/api/send', {
+        method: 'POST',
+        body: fd,
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.ok) return { ok: true, reason: '' };
+
+      lastReason = data?.error || `HTTP ${res.status}`;
+      console.error('sendCardToBot:', res.status, data);
+      // خطاهای قطعی با تکرار درست نمی شوند.
+      if (res.status === 400 || res.status === 401 || res.status === 413) break;
+    } catch (error) {
+      console.error(error);
+      lastReason = 'خطای شبکه';
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (attempt < MAX_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
+    }
+  }
+
+  return { ok: false, reason: lastReason };
 }
 
 // ---------------------------------------------------------------------------
@@ -1144,6 +1244,17 @@ function wireUI() {
     });
   }
 
+  const stationToggle = $('opt-station-labels');
+  if (stationToggle) {
+    stationToggle.checked = state.showStationLabels;
+    stationToggle.addEventListener('change', () => {
+      state.showStationLabels = stationToggle.checked;
+      setStationLabelsVisible(state.map, state.showStationLabels);
+      schedulePreview(80);
+      scheduleSave();
+    });
+  }
+
   window.addEventListener('resize', () => resizeMap(state.map));
   window.addEventListener('orientationchange', () => setTimeout(() => resizeMap(state.map), 250));
 
@@ -1258,13 +1369,18 @@ async function main() {
   const looks = lookButtons();
   if (looks.length) setPressed(looks, 'look', state.lookId);
 
-  try {
-    state.fontCss = await loadFontFaceCss();
-  } catch (error) {
-    console.error(error);
-  }
+  // فونت کارت و نقشه موازی لود می‌شوند؛ فونت فقط برای متن کارت لازم است
+  // و نباید ساخت نقشه (دانلود کتابخانه + استایل + کاشی) را عقب بیندازد.
+  const fontPromise = loadFontFaceCss()
+    .then((css) => {
+      state.fontCss = css;
+    })
+    .catch((error) => {
+      console.error(error);
+    });
 
   await bootMap();
+  await fontPromise;
 
   // بازیابی بعد از آماده شدن نقشه، تا مارکرها و snapshot از همان اول درست باشند.
   try {

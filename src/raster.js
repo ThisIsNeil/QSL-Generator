@@ -72,6 +72,24 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+function telegramVersionAtLeast(wa, minimum) {
+  const version = wa && wa.version;
+  if (typeof version !== 'string' || version.trim() === '') return true;
+  const parse = (value) =>
+    String(value).split('.').map((part) => {
+      const n = Number.parseInt(part, 10);
+      return Number.isFinite(n) ? n : 0;
+    });
+  const actual = parse(version);
+  const required = parse(minimum);
+  const length = Math.max(actual.length, required.length);
+  for (let i = 0; i < length; i += 1) {
+    const diff = (actual[i] || 0) - (required[i] || 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
+}
+
 // Ownership of the URL shown by a sheet. A URL already handed to
 // Telegram.WebApp.downloadFile() belongs to Telegram and must not be revoked
 // when the sheet closes; only URLs owned by the sheet are released.
@@ -85,7 +103,7 @@ const sheetUrls = new WeakMap();
  * @param {string} filename
  * @param {{ownsUrl?:boolean}} opts ownsUrl=false when the URL was passed to Telegram
  */
-export function showSaveSheet(blobUrl, filename, { ownsUrl = true } = {}) {
+export function showSaveSheet(blobUrl, filename, { ownsUrl = true, downloadUrl = null } = {}) {
   const previous = document.getElementById('qsl-save-sheet');
   if (previous) {
     const old = sheetUrls.get(previous);
@@ -111,8 +129,36 @@ export function showSaveSheet(blobUrl, filename, { ownsUrl = true } = {}) {
     </div>`;
   sheet.querySelector('.qsl-sheet-img').setAttribute('src', blobUrl);
   const link = sheet.querySelector('a.qsl-sheet-btn');
-  link.setAttribute('href', blobUrl);
+  // دانلود تلگرام فقط HTTPS URL عمومی می پذیرد؛ اگر آپلود موقت موفق بود
+  // همان URL روی لینک می نشیند، وگرنه blob محلی (فقط برای مرورگر عادی).
+  const href = downloadUrl || blobUrl;
+  link.setAttribute('href', href);
   link.setAttribute('download', filename);
+
+  // دکمه دانلود: داخل تلگرام downloadFile با HTTPS URL (نسخه ۸ به بالا)،
+  // روی کلاینت‌های قدیمی‌تر openLink به همان URL، خارج تلگرام رفتار
+  // پیش فرض anchor — بدون «باز کردن تب» که در webview باز نمی شود.
+  link.addEventListener('click', (event) => {
+    if (!/^https:/i.test(href)) return; // blob محلی: رفتار پیش فرض anchor
+    const wa = window.Telegram?.WebApp;
+    if (wa?.downloadFile && telegramVersionAtLeast(wa, '8.0')) {
+      event.preventDefault();
+      try {
+        wa.downloadFile({ url: href, file_name: filename });
+      } catch (error) {
+        console.error('دانلود شیت ناموفق بود', error);
+      }
+      return;
+    }
+    if (wa?.openLink) {
+      event.preventDefault();
+      try {
+        wa.openLink(href);
+      } catch {
+        window.location.href = href;
+      }
+    }
+  });
 
   sheet.style.cssText = [
     'position:fixed', 'inset:0', 'z-index:9999',
@@ -138,19 +184,43 @@ export function showSaveSheet(blobUrl, filename, { ownsUrl = true } = {}) {
 }
 
 /**
- * بهترین تلاش برای ذخیره: اول downloadFile تلگرام، بعد دانلود،
- * و در هر حال شیت تصویر.
+ * فایل را موقت روی Worker می گذارد تا دانلود تلگرام HTTPS URL داشته باشد.
+ * Telegram.WebApp.downloadFile فقط URL عمومی https قبول می کند و blob:
+ * محلی را نادیده می گیرد. خارج تلگرام initData نیست و null برمی گردد.
+ */
+async function uploadForDownload(blob, filename) {
+  const wa = window.Telegram?.WebApp;
+  if (!wa?.initData) return null;
+  try {
+    const fd = new FormData();
+    fd.append('photo', blob, filename);
+    fd.append('initData', wa.initData);
+    const res = await fetch('/qsl/api/store', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => null);
+    return data?.ok && typeof data.url === 'string' ? data.url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * بهترین تلاش برای ذخیره: داخل تلگرام دانلود با HTTPS URL موقت، بعد
+ * دانلود معمولی مرورگر، و در هر حال شیت تصویر به عنوان پشتوانه.
  * @returns {Promise<'telegram'|'download'|'sheet'>}
  */
 export async function saveBlob(blob, filename) {
   const wa = window.Telegram?.WebApp;
   const objectUrl = URL.createObjectURL(blob);
+  // downloadFile روی کلاینت‌های زیر ۸.۰ در شیم فقط warn می‌دهد و برمی‌گردد؛
+  // در آن صورت URL هاست‌شده را روی لینک شیت می‌گذاریم تا با openLink باز شود.
+  const canNativeDownload = Boolean(wa?.downloadFile) && telegramVersionAtLeast(wa, '8.0');
+  const hostedUrl = wa?.initData ? await uploadForDownload(blob, filename) : null;
 
-  if (wa?.downloadFile) {
+  if (canNativeDownload && hostedUrl) {
     try {
-      wa.downloadFile({ url: objectUrl, file_name: filename });
-      // Telegram now owns this URL; closing the sheet must not revoke it.
-      showSaveSheet(objectUrl, filename, { ownsUrl: false });
+      wa.downloadFile({ url: hostedUrl, file_name: filename });
+      // پیش‌نمایش شیت از objectUrl است و مالکیتش با خود شیت می ماند.
+      showSaveSheet(objectUrl, filename, { downloadUrl: hostedUrl });
       return 'telegram';
     } catch {
       /* می افتد روی مسیر بعدی */
@@ -166,6 +236,6 @@ export async function saveBlob(blob, filename) {
     }
   }
 
-  showSaveSheet(objectUrl, filename);
+  showSaveSheet(objectUrl, filename, { downloadUrl: hostedUrl || undefined });
   return supportsDownload ? 'download' : 'sheet';
 }

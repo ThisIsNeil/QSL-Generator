@@ -454,7 +454,8 @@ function overlaps(a, b) {
 // Marker labels move around the point until they clear the panel edge, the
 // distance plate and each other. A chip never leaves the panel and never sits
 // on its own dot; a candidate that does not fit is skipped instead of being
-// squashed against the edge. If nothing fits, the label is dropped.
+// squashed against the edge. As a last resort the clamped above-point spot
+// is used anyway: the S/R badge must stay visible even over the plate.
 function placeLabel(p, tw, th, rect, obstacle, taken) {
   const gap = 22;
   const inset = 12;
@@ -493,7 +494,9 @@ function placeLabel(p, tw, th, rect, obstacle, taken) {
     const box = clamp(c);
     if (clear(box)) return box;
   }
-  return null;
+  // هیچ جای بازی نیست؛ چیپ بالای نقطه (چسبیده به کادر) رسم می شود تا
+  // برچسب ایستگاه — مخصوصا S/R پیش‌فرض — هرگز گم نشود.
+  return clamp(candidates[0]);
 }
 
 function distancePlate(o) {
@@ -509,8 +512,8 @@ function distancePlate(o) {
 
   const cells = [
     { label: 'فاصله مستقیم', value: distance == null ? '—' : `${distance} کیلومتر`, size: type.dist, rtl: true },
-    { label: 'لوکاتور A', value: gridA || '—', size: type.distGrid, rtl: false },
-    { label: 'لوکاتور B', value: gridB || '—', size: type.distGrid, rtl: false }
+    { label: 'لوکاتور S', value: gridA || '—', size: type.distGrid, rtl: false },
+    { label: 'لوکاتور R', value: gridB || '—', size: type.distGrid, rtl: false }
   ];
 
   let edge = x + w;
@@ -577,13 +580,16 @@ function mapPanel(o) {
     const obstacle = plate ? { x: plate.x, y: plate.y, w: plate.w, h: plate.h } : null;
     const boxes = [];
 
-    [[pa, card.a], [pb, card.b]].forEach(([p, st]) => {
+    [[pa, card.a, 'S'], [pb, card.b, 'R']].forEach(([p, st, badge]) => {
       out.push(`<circle cx="${r(p.x)}" cy="${r(p.y)}" r="13" fill="none" stroke="${tk.route}" stroke-width="1.2" opacity="0.85"/>`);
       out.push(`<circle cx="${r(p.x)}" cy="${r(p.y)}" r="5" fill="${tk.markerFill}" stroke="${tk.markerStroke}" stroke-width="1.6"/>`);
 
       const call = (st && st.callsign) || '';
-      if (!call) return;
-      const label = clipText(call, w * 0.42, type.marker, true);
+      // پیش‌فرض روی نقشه کارت: S فرستنده و R گیرنده؛ اگر کال‌ساین باشد
+      // جایش را می‌گیرد و حرف حذف می‌شود. بی‌فلگ (رفتار قدیم) فقط کال‌ساین.
+      const labelText = call || (card.showStationLabels === true ? badge : '');
+      if (!labelText) return;
+      const label = clipText(labelText, w * 0.42, type.marker, true);
       const tw = label.length * type.marker * 0.6 + 20;
       const th = type.marker + 16;
 

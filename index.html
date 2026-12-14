@@ -7,8 +7,11 @@
     <meta name="color-scheme" content="dark" />
     <title>سازنده کارت QSL</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0f16'/%3E%3Ctext x='16' y='22' font-size='14' font-family='sans-serif' text-anchor='middle' fill='%23e2ba6a'%3EQSL%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="src/styles.css" />
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link rel="stylesheet" href="src/styles.css?v=5" />
+    <link rel="modulepreload" href="src/vendor/maplibre-gl.mjs" />
+    <link rel="stylesheet" href="src/vendor/maplibre-gl.css" />
+    <script src="src/vendor/telegram-web-app.js"></script>
   </head>
 
   <body>
@@ -157,6 +160,10 @@
             <label class="maptoggle" for="opt-street-names">
               <input type="checkbox" id="opt-street-names" checked />
               <span>نام معابر</span>
+            </label>
+            <label class="maptoggle" for="opt-station-labels">
+              <input type="checkbox" id="opt-station-labels" checked />
+              <span>مشخص کردن ایستگاه ها روی نقشه</span>
             </label>
           </div>
 
@@ -370,6 +377,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script type="module" src="src/app.js"></script>
+    <script type="module" src="src/app.js?v=5"></script>
   </body>
 </html>

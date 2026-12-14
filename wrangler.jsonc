@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "qsl-generator",
+  "compatibility_date": "2026-12-01",
+  "routes": [
+    {
+      "pattern": "ep5drb.ir/qsl*",
+      "zone_id": "4cf872ef1f73c0794fb835153ecdc663"
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
