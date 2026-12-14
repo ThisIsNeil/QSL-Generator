@@ -21,7 +21,7 @@ Render at exactly `width x height` (x2 is fine) with `map.fitBounds(bounds, { pa
 - `map`: MapLibre mount (layout and the new bar are described under *Map tab* below). `pick-a` / `pick-b`: `.is-active` marks the station the next tap sets.
 - `a-callsign`, `a-name`, `a-qth`, `b-callsign`, `b-name`, `b-qth`: inputs. `a-grid`, `a-coords`, `b-grid`, `b-coords`: `<output>`s.
 - `card-title`, `q-date`, `q-time`, `q-band`, `q-mode`, `q-rst-sent`, `q-rst-received`: card fields.
-- `look-seg` + `[data-look]`: `night-gold` | `paper` | `relief` | `mono` | `daylight` | `blueprint` | `sepia`. Put `.is-active` and `aria-pressed="true"` on the chosen button only, then restyle the map.
+- `look-seg` + `[data-look]`: `night-gold` | `paper` | `relief` | `mono` | `daylight` | `blueprint` | `sepia`, plus SnazzyMaps looks (`arrrrf`, `midnight-commander`, `xemeneies-pou`, `ai-map`, `gz-map`, `blue-track`, `harsh-bandra`, `le-mans`, `nueva-rojea`, `coral-sunset`, `generic-gmap`, `kane-map-style`, `elevation`) and QGIS-inspired looks (`qgis-digital-rain`, `qgis-zebra`, `qgis-qlimt`, `qgis-qartoon`, `qgis-pencilish`, `qgis-kenya-kit`, `qgis-dormido`, `qgis-clock`). Put `.is-active` and `aria-pressed="true"` on the chosen button only, then restyle the map.
 - `card-preview` (img src) with `.has-card` on `#preview-frame`; `theme-night-gold`, `theme-paper`, `theme-sade`, `theme-sepia`, `theme-emerald`, `theme-turquoise` and `tpl-digital` / `tpl-print` (`.is-active`, `aria-pressed`, plus `#preview-frame[data-template]`).
 - `btn-png`, `btn-print`, `btn-share`: export actions. `toast`: text + `.is-on` for ~2s.
 

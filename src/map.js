@@ -28,6 +28,7 @@ import {
   addReliefDem,
   defaultLookId
 } from './map-styles.js';
+import { addPatternImages } from './map-patterns.js';
 
 export { LOOKS, defaultLookId };
 
@@ -228,6 +229,20 @@ function demAvailable() {
 }
 
 /**
+ * تصویرهای الگوی look را روی نقشه می گذارد. setStyle همه تصویرها را پاک
+ * می کند؛ پس بعد از هر بار که استایل تازه load شد این تابع صدا زده می شود.
+ */
+function syncLookImages(map, lookId) {
+  try {
+    addPatternImages(map, lookById(lookId));
+  } catch (error) {
+    if (typeof console !== 'undefined' && console.warn) {
+      console.warn('[map] pattern image skipped:', error && error.message);
+    }
+  }
+}
+
+/**
  * استایل آماده یک look. اگر استایل پایه جواب نداد، خودکار با استایل دوم
  * دوباره تلاش می شود. برای look هایی که پایه شان positron است، استایل دوم
  * liberty است تا fallback واقعا یک مسیر دیگر باشد، نه همان فایل.
@@ -241,7 +256,8 @@ async function loadLookStyle(look) {
   );
 
   // بررسی DEM موازی با واکشی استایل انجام می شود تا relief کند نشود.
-  const demPromise = look.id === 'relief' ? demAvailable() : null;
+  const wantsDem = Boolean(look.dem || look.id === 'relief');
+  const demPromise = wantsDem ? demAvailable() : null;
   const failures = [];
 
   for (const url of candidates) {
@@ -249,7 +265,7 @@ async function loadLookStyle(look) {
       const style = await fetchStyleJson(url);
       const recolored = look.recolor(style);
 
-      if (look.id === 'relief' && (await demPromise)) {
+      if (wantsDem && (await demPromise)) {
         addReliefDem(recolored);
       }
 
@@ -799,6 +815,7 @@ export async function createMap({ container, lookId, center, zoom } = {}) {
     );
   }
 
+  syncLookImages(map, look.id);
   return map;
 }
 
@@ -825,6 +842,7 @@ export async function applyLook(map, lookId) {
     map.setStyle(style, { diff: false });
     await waitForStyle(map, 15000);
 
+    syncLookImages(map, look.id);
     applyThemeVars(map, look.id);
     // setStyle همه چیز به جز مارکرهای HTML را پاک کرده است.
     syncStationLayers(map, st, { labels: false });
@@ -1250,6 +1268,7 @@ async function snapshotMapInternal(map, { width, height, bounds, pixelRatio } = 
     }
 
     const { temp, tempState } = slot;
+    syncLookImages(temp, tempState.lookId);
     tempState.a = st.a;
     tempState.b = st.b;
     tempState.path = st.path;

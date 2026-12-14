@@ -806,7 +806,7 @@ body {
   color: #d98a76;
 }
 
-/* --- map look picker: snap scrolling strip so seven looks fit any screen */
+/* --- map look picker: snap scrolling strip so every look fits any screen */
 
 .looks {
   display: grid;
