@@ -673,8 +673,9 @@ async function renderPreview() {
 
       if (!state.fontCss) state.fontCss = await loadFontFaceCss();
 
-      // پیش نمایش با کیفیت ۱ کافی است؛ خروجی نهایی ۲ است.
-      const { blob } = await drawCard(state.template, 1);
+      // پیش‌نمایش از همان اول با کیفیت بالا (۲ برابر) ساخته می‌شود تا
+      // عکس کارت مستقیم قابل استفاده باشد و نیازی به شیت ذخیره نباشد.
+      const { blob } = await drawCard(state.template, 2);
       if (token !== previewToken) continue;
 
       const url = URL.createObjectURL(blob);
@@ -725,7 +726,7 @@ async function bootMap() {
     // می‌شوند. می‌گذاریم برای وقت خالی مرورگر بعد از idle شدن نقشه اصلی؛
     // اولین پیش‌نمایش هم اگر زودتر رسید خودش اسلات را می‌سازد.
     const warmUp = () => {
-      warmSnapshot(state.map, { width: 1920, height: 1080, pixelRatio: 1 }).catch(() => {});
+      warmSnapshot(state.map, { width: 1920, height: 1080, pixelRatio: 2 }).catch(() => {});
     };
     if (typeof requestIdleCallback === 'function') {
       const scheduleWarm = () => requestIdleCallback(warmUp, { timeout: 5000 });

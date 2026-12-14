@@ -204,8 +204,10 @@ async function uploadForDownload(blob, filename) {
 }
 
 /**
- * بهترین تلاش برای ذخیره: داخل تلگرام دانلود با HTTPS URL موقت، بعد
- * دانلود معمولی مرورگر، و در هر حال شیت تصویر به عنوان پشتوانه.
+ * ذخیره فایل: داخل تلگرام دانلود بومی با HTTPS URL موقت، در مرورگر دانلود
+ * مستقیم. شیت «ذخیره کارت» فقط پشتوانه است و فقط وقتی می‌آید که هیچ‌کدام
+ * از مسیرهای مستقیم ممکن نبود (مثل کلاینت قدیمی تلگرام)؛ در دانلود موفق
+ * شیت نشان داده نمی‌شود.
  * @returns {Promise<'telegram'|'download'|'sheet'>}
  */
 export async function saveBlob(blob, filename) {
@@ -215,12 +217,12 @@ export async function saveBlob(blob, filename) {
   // در آن صورت URL هاست‌شده را روی لینک شیت می‌گذاریم تا با openLink باز شود.
   const canNativeDownload = Boolean(wa?.downloadFile) && telegramVersionAtLeast(wa, '8.0');
   const hostedUrl = wa?.initData ? await uploadForDownload(blob, filename) : null;
+  const inTelegram = Boolean(wa?.initData);
 
   if (canNativeDownload && hostedUrl) {
     try {
       wa.downloadFile({ url: hostedUrl, file_name: filename });
-      // پیش‌نمایش شیت از objectUrl است و مالکیتش با خود شیت می ماند.
-      showSaveSheet(objectUrl, filename, { downloadUrl: hostedUrl });
+      URL.revokeObjectURL(objectUrl);
       return 'telegram';
     } catch {
       /* می افتد روی مسیر بعدی */
@@ -228,14 +230,16 @@ export async function saveBlob(blob, filename) {
   }
 
   const supportsDownload = 'download' in document.createElement('a');
-  if (supportsDownload) {
+  if (!inTelegram && supportsDownload) {
     try {
       downloadBlob(blob, filename);
+      URL.revokeObjectURL(objectUrl);
+      return 'download';
     } catch {
       /* شیت پشتوانه است */
     }
   }
 
   showSaveSheet(objectUrl, filename, { downloadUrl: hostedUrl || undefined });
-  return supportsDownload ? 'download' : 'sheet';
+  return 'sheet';
 }
