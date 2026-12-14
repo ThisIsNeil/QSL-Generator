@@ -657,12 +657,11 @@ function applyThemeVars(map, lookId) {
   container.style.setProperty('--qsl-halo', halo);
 }
 
-/** متن برچسب مارکر: پیش‌فرض S فرستنده و R گیرنده؛ کال‌ساین اگر باشد جایش را می‌گیرد. */
+/** متن برچسب مارکر: فقط با «مشخص‌کردن ایستگاه‌ها»؛ پیش‌فرض S/R و کال‌ساین جای حرف را می‌گیرد. */
 function markerLabelText(key, callsign, showLabels) {
-  const call = (callsign || '').trim();
-  if (call) return call;
   if (!showLabels) return '';
-  return key === 'a' ? 'S' : 'R';
+  const call = (callsign || '').trim();
+  return call || (key === 'a' ? 'S' : 'R');
 }
 
 function markerElement(callsign, key = 'a', showLabels = true) {

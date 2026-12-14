@@ -109,12 +109,9 @@ test('station labels on the card map default to S/R and yield to callsigns', () 
   assert.ok(noCall.includes('>S</text>'), 'sender badge S shows without a callsign');
   assert.ok(noCall.includes('>R</text>'), 'receiver badge R shows without a callsign');
 
-  const off = buildCardSvg({
-    a: { lat: 35.6892, lon: 51.389 },
-    b: { lat: 36.2605, lon: 59.6168 },
-    showStationLabels: false,
-  });
-  assert.ok(!off.includes('>S</text>'), 'disabled labels draw no badge chip');
+  const off = buildCardSvg({ ...coords, showStationLabels: false });
+  assert.ok(!off.includes('>S</text>'), 'disabled labels draw no sender badge');
+  assert.ok(!off.includes('>R</text>'), 'disabled labels draw no receiver badge');
 });
 
 test('band and mode ledger values use Persian digits', () => {

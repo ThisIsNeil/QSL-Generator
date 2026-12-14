@@ -585,9 +585,9 @@ function mapPanel(o) {
       out.push(`<circle cx="${r(p.x)}" cy="${r(p.y)}" r="5" fill="${tk.markerFill}" stroke="${tk.markerStroke}" stroke-width="1.6"/>`);
 
       const call = (st && st.callsign) || '';
-      // پیش‌فرض روی نقشه کارت: S فرستنده و R گیرنده؛ اگر کال‌ساین باشد
-      // جایش را می‌گیرد و حرف حذف می‌شود. بی‌فلگ (رفتار قدیم) فقط کال‌ساین.
-      const labelText = call || (card.showStationLabels === true ? badge : '');
+      // برچسب نقطه فقط با «مشخص‌کردن ایستگاه‌ها» می‌آید: پیش‌فرض S/R و
+      // کال‌ساین اگر باشد جایش را می‌گیرد. خاموش یعنی هیچ برچسبی روی نقشه.
+      const labelText = card.showStationLabels === true ? call || badge : '';
       if (!labelText) return;
       const label = clipText(labelText, w * 0.42, type.marker, true);
       const tw = label.length * type.marker * 0.6 + 20;
