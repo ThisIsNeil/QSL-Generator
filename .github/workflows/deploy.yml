@@ -36,6 +36,9 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # کانفیگ سایت assets-only است و فقط با Wrangler 4 دپلوی می‌شود؛
+          # پیش‌فرض اکشن نسخه ۳.۹۰ است که entry-point می‌خواهد.
+          wranglerVersion: '4.173.1'
           command: deploy
 
       # Secrets already set on the worker (QSL_BOT_TOKEN, WEBHOOK_SECRET)
@@ -45,5 +48,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.173.1'
           command: deploy
           workingDirectory: api
